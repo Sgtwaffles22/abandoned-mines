@@ -1,16 +1,18 @@
-# Abandoned Mines 1.2.1
+# Abandoned Mines 1.2.2
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Download the companion](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/abandoned-mines-v1.2.1) · [Report an issue](https://github.com/Sgtwaffles22/the-long-descent/issues)
+[Download the companion](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/abandoned-mines-v1.2.2) · [Report an issue](https://github.com/Sgtwaffles22/the-long-descent/issues)
 
 ## Compatibility
 
-This preview requires **The Long Descent 3.9.0-alpha.11**. The public 3.8.2 terrain release is incompatible. The download contains only the companion. Use it if you already have the matching terrain build.
+Abandoned Mines 1.2.2 supports **The Long Descent 3.9.0-alpha.13** and **3.9.0-alpha.11**. The alpha.12 experiment already contains mines, so the companion excludes it. Terrain 3.8.2 is also incompatible.
 
-Back up your world and close Minecraft. Keep your alpha.11 terrain JAR in place and put `descent-mines-1.21.1-1.2.1.jar` beside it in `mods`, replacing any older Abandoned Mines JAR. Install matching versions on the client and server. The terrain mod works on its own.
+Back up your world and close Minecraft. Keep one compatible terrain JAR in place. Replace the old companion (including `1.2.1-local.13`, if present) with `descent-mines-1.21.1-1.2.2.jar` in `mods`. Install matching versions on the client and server. The terrain mod works on its own.
+
+This compatibility release keeps the gameplay, assets and save format from Abandoned Mines 1.2.1. Existing mines and trains need no conversion.
 
 ![Copper Crown surface cage with the call button to the right](docs/landing.png)
 
@@ -59,16 +61,16 @@ A fresh world is recommended for testing. Old shafts with intact landing markers
 
 ## Pit Pony controls
 
-Both stands face the center seat in 1.2.1. Choose the stand at the end you want to drive toward, then press forward. The change applies to newly assembled engines. Existing Create trains keep their saved blocks.
+Both stands face the center seat. Choose the stand at the end you want to drive toward, then press forward. The change applies to newly assembled engines. Existing Create trains keep their saved blocks.
 
 ![Pit Pony with two control stands facing the driver's seat](docs/pit-pony.png)
 
 ## Building the companion
 
-Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoForge 21.1.269 server libraries directory, the alpha.11 terrain JAR, the mapped Minecraft 1.21.1 client JAR, the NeoForge 21.1.269 client patch JAR and the Create 6.0.10 mod JAR in that order.
+Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoForge 21.1.269 server libraries directory, the alpha.13 or alpha.11 terrain JAR, the mapped Minecraft 1.21.1 client JAR, the NeoForge 21.1.269 client patch JAR and the Create 6.0.10 mod JAR in that order.
 
 ```sh
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.2.1.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.2.2.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
