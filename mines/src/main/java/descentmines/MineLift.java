@@ -51,19 +51,28 @@ public final class MineLift extends Entity {
   };
   private static final EntityDataAccessor<Integer> TURN =
       SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.INT);
-  // The mount supplies vertical transport. Vanilla rider input drives a bounded, standing
-  // player on the deck, with the same offsets sent to every observer.
-  private static final EntityDataAccessor<Float> WALK_X =
-      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.FLOAT);
-  private static final EntityDataAccessor<Float> WALK_Z =
-      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.FLOAT);
+  // Entity IDs are stable for a ride, even when a passenger leaves or a client
+  // starts tracking the cage midway through the trip. Never index by seat order.
+  private static final EntityDataAccessor<CompoundTag> DECK =
+      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.COMPOUND_TAG);
+
+  private static String key(Entity rider) {
+    return Integer.toString(rider.getId());
+  }
+
+  private static void offset(CompoundTag deck, Entity rider, float x, float z) {
+    var position = new CompoundTag();
+    position.putFloat("x", x);
+    position.putFloat("z", z);
+    deck.put(key(rider), position);
+  }
 
   @Override
   public boolean shouldRiderSit() {
     return false;
   }
 
-  private void walk(ServerPlayer p) {
+  private void walk(ServerPlayer p, CompoundTag deck) {
     double left = p.xxa, ahead = p.zza;
     double yaw = Math.toRadians(p.getYRot());
     if (!Double.isFinite(left + ahead + yaw)) return;
@@ -71,15 +80,30 @@ public final class MineLift extends Entity {
     double dx = (left * Math.cos(yaw) - ahead * Math.sin(yaw)) * speed;
     double dz = (ahead * Math.cos(yaw) + left * Math.sin(yaw)) * speed;
     float edge = Math.max(0, 19f / 16 - p.getBbWidth() / 2 - .01f);
-    entityData.set(WALK_X, Math.clamp((float) (entityData.get(WALK_X) + dx), -edge, edge));
-    entityData.set(WALK_Z, Math.clamp((float) (entityData.get(WALK_Z) + dz), -edge, edge));
+    var pos = deck.getCompound(key(p));
+    offset(
+        deck,
+        p,
+        Math.clamp((float) (pos.getFloat("x") + dx), -edge, edge),
+        Math.clamp((float) (pos.getFloat("z") + dz), -edge, edge));
+  }
+
+  private void walkPassengers() {
+    CompoundTag next = null;
+    for (var rider : getPassengers()) {
+      if (!(rider instanceof ServerPlayer p) || (p.xxa == 0 && p.zza == 0)) continue;
+      // SynchedEntityData requires a new value to detect and broadcast changes.
+      if (next == null) next = entityData.get(DECK).copy();
+      walk(p, next);
+    }
+    if (next != null) entityData.set(DECK, next);
   }
 
   @Override
   protected void positionRider(Entity rider, Entity.MoveFunction move) {
     if (!hasPassenger(rider)) return;
-    move.accept(
-        rider, getX() + entityData.get(WALK_X), getY() + 3.0 / 16, getZ() + entityData.get(WALK_Z));
+    var pos = entityData.get(DECK).getCompound(key(rider));
+    move.accept(rider, getX() + pos.getFloat("x"), getY() + 3.0 / 16, getZ() + pos.getFloat("z"));
     rider.resetFallDistance();
   }
 
@@ -222,8 +246,7 @@ public final class MineLift extends Entity {
     data.define(STYLE, 0);
     data.define(MOVING, false);
     data.define(TURN, 0);
-    data.define(WALK_X, 0f);
-    data.define(WALK_Z, 0f);
+    data.define(DECK, new CompoundTag());
   }
 
   public int style() {
@@ -459,39 +482,62 @@ public final class MineLift extends Entity {
     var sweep =
         new AABB(
             s.x() - 1, Math.min(y, dest), s.z() - 1, s.x() + 2, Math.max(y, dest) + 3, s.z() + 2);
-    if (!l.getEntitiesOfClass(
-            net.minecraft.world.entity.player.Player.class,
-            sweep,
-            who -> !who.isSpectator() && (who != p || !ride))
-        .isEmpty()) {
-      tell(p, "Stand fully inside the cage or clear of the shaft");
-      return true;
+    // Only a selection made from inside may carry passengers. Remote calls
+    // and empty dispatches must never take somebody standing in the cage.
+    var riders = new ArrayList<ServerPlayer>();
+    if (ride) riders.add(p);
+    for (var who : l.getEntitiesOfClass(ServerPlayer.class, sweep, who -> !who.isSpectator())) {
+      if (ride && who == p) continue;
+      if (!ride || !who.isAlive() || who.isPassenger() || !onDeck(who)) {
+        tell(
+            p,
+            !ride && onDeck(who)
+                ? "Cage occupied"
+                : "Stand fully inside the cage or clear of the shaft");
+        return true;
+      }
+      riders.add(who);
     }
-    if (ride) {
-      // startRiding immediately positions the passenger with the previous trip's offsets.
-      float dx = (float) (p.getX() - getX()), dz = (float) (p.getZ() - getZ());
-      if (!p.startRiding(this, true)) return false;
-      entityData.set(WALK_X, dx);
-      entityData.set(WALK_Z, dz);
-      positionRider(p);
-    }
+
     if (panel(l, s, y)) origin = y;
+    // Prepare every offset before startRiding, which immediately positions each
+    // player. If a mount event is vetoed, nobody can leave without the group.
+    var deck = new CompoundTag();
+    for (var rider : riders)
+      offset(deck, rider, (float) (rider.getX() - getX()), (float) (rider.getZ() - getZ()));
+    entityData.set(DECK, deck);
+    for (var rider : riders) {
+      if (rider.isPassenger() || !rider.startRiding(this, true)) {
+        ejectPassengers();
+        entityData.set(DECK, new CompoundTag());
+        tell(p, "Could not board the whole group");
+        return true;
+      }
+    }
     target = dest;
     entityData.set(MOVING, true);
     bell(l, blockPosition());
-    tell(
-        p,
-        (ride ? "Riding to Y " : "Empty cage travelling to Y ")
-            + dest
-            + (ride ? " • Sneak to abort" : ""));
+    if (!ride) tell(p, "Empty cage travelling to Y " + dest);
+    for (var rider : riders) {
+      if (rider.containerMenu instanceof LiftMenu) rider.closeContainer();
+      tell(rider, "Riding to Y " + dest + " • Sneak to return to your starting floor");
+    }
     return true;
   }
 
   @Override
   protected void removePassenger(Entity passenger) {
     super.removePassenger(passenger);
-    // Sneaking aborts the trip. Return the empty cage to the departure landing.
-    if (!level().isClientSide && moving() && getBlockY() != target) target = origin;
+    if (level().isClientSide) return;
+    var deck = entityData.get(DECK).copy();
+    deck.remove(key(passenger));
+    entityData.set(DECK, deck);
+    // Only the last passenger leaving mid-trip recalls the empty car.
+    if (!isVehicle() && moving() && getBlockY() != target) target = origin;
+  }
+
+  private void tellPassengers(String message) {
+    for (var passenger : getPassengers()) if (passenger instanceof ServerPlayer p) tell(p, message);
   }
 
   private static boolean has(ServerPlayer p, Item item, int n) {
@@ -512,8 +558,7 @@ public final class MineLift extends Entity {
   void park(MineWorks.Site s, int y) {
     entityData.set(STYLE, s.kind().ordinal());
     entityData.set(TURN, s.rotation().ordinal());
-    entityData.set(WALK_X, 0f);
-    entityData.set(WALK_Z, 0f);
+    entityData.set(DECK, new CompoundTag());
     origin = target = y;
     moveTo(s.x() + .5, y, s.z() + .5, 0, 0);
   }
@@ -537,6 +582,15 @@ public final class MineLift extends Entity {
     if (level() instanceof ServerLevel l) {
       int h = getY() == target ? target : origin;
       var exit = blockPosition().relative(rotation().rotate(Direction.SOUTH), 3);
+      // Other passengers may already have stepped onto the center of the landing.
+      var across = rotation().rotate(Direction.EAST);
+      for (int lateral : new int[] {0, 1, -1}) {
+        var foot = exit.atY(h).relative(across, lateral);
+        if (safe(l, foot)
+            && l.getEntitiesOfClass(
+                    ServerPlayer.class, new AABB(foot), other -> other != p && !other.isSpectator())
+                .isEmpty()) return Vec3.atBottomCenterOf(foot);
+      }
       for (int stop : new int[] {h, origin, target})
         if (safe(l, exit.atY(stop))) return Vec3.atBottomCenterOf(exit.atY(stop));
       var s = MineWorks.at(l, blockPosition());
@@ -575,12 +629,11 @@ public final class MineLift extends Entity {
       }
     }
     if (!moving()) return;
-    if (getFirstPassenger() instanceof ServerPlayer p) walk(p);
+    walkPassengers();
     int step = Double.compare(target, getY());
     int h = getBlockY() + step;
     if (step != 0 && !clear(l, getBlockX(), step < 0 ? h : h + 2, getBlockZ())) {
-      if (getFirstPassenger() instanceof ServerPlayer p)
-        tell(p, "Emergency brake • Shaft obstructed");
+      tellPassengers("Emergency brake • Shaft obstructed");
       ejectPassengers();
       if (target != origin) target = origin;
       if (step == Double.compare(target, getY())) entityData.set(MOVING, false);
@@ -590,17 +643,17 @@ public final class MineLift extends Entity {
     if (h == target) {
       entityData.set(MOVING, false);
       bell(l, blockPosition());
-      var rider = getFirstPassenger();
+      var arrivals = getPassengers();
       ejectPassengers();
-      if (rider instanceof ServerPlayer p) {
-        p.resetFallDistance();
-        tell(p, "Landing Y " + p.getBlockY() + " • Click the cage to select a floor");
-      }
+      for (var rider : arrivals)
+        if (rider instanceof ServerPlayer p) {
+          p.resetFallDistance();
+          tell(p, "Landing Y " + p.getBlockY() + " • Click the cage to select a floor");
+        }
       origin = target;
     } else if (tickCount % 40 == 0) {
       l.playSound(null, blockPosition(), SoundEvents.CHAIN_STEP, SoundSource.BLOCKS, .5f, .7f);
-      if (getFirstPassenger() instanceof ServerPlayer p)
-        tell(p, "Y " + h + "   →   " + target + "    •    " + Math.abs(h - target) + " m");
+      tellPassengers("Y " + h + "   →   " + target + "    •    " + Math.abs(h - target) + " m");
     }
   }
 }

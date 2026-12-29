@@ -3,7 +3,7 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="descent_mines"
-version="1.2.2"
+version="1.2.3"
 displayName="The Long Descent – Abandoned Mines"
 description="Industrial ruins, repairable mine lifts and procedural deep rail galleries."
 [[mixins]]

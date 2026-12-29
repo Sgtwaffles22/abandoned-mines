@@ -1,20 +1,20 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.2.2
+# Abandoned Mines 1.2.3
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Download the companion](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/abandoned-mines-v1.2.2) · [Report an issue](https://github.com/Sgtwaffles22/the-long-descent/issues)
+[Download the companion](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/abandoned-mines-v1.2.3) · [Report an issue](https://github.com/Sgtwaffles22/the-long-descent/issues)
 
 ## Compatibility
 
-Abandoned Mines 1.2.2 supports **The Long Descent 3.9.0-alpha.13** and **3.9.0-alpha.11**. The alpha.12 experiment already contains mines, so the companion excludes it. Terrain 3.8.2 is also incompatible.
+Abandoned Mines 1.2.3 supports **The Long Descent 3.9.0-alpha.13** and **3.9.0-alpha.11**. The alpha.12 experiment already contains mines, so the companion excludes it. Terrain 3.8.2 is also incompatible.
 
-Back up your world and close Minecraft. Keep one compatible terrain JAR in place. Replace the old companion (including `1.2.1-local.13`, if present) with `descent-mines-1.21.1-1.2.2.jar` in `mods`. Install matching versions on the client and server. The terrain mod works on its own.
+Back up your world and close Minecraft. Keep one compatible terrain JAR in place. Replace the old companion (including `1.2.1-local.13`, if present) with `descent-mines-1.21.1-1.2.3.jar` in `mods`. Install matching versions on the client and server. The terrain mod works on its own.
 
-This compatibility release keeps the gameplay, assets and save format from Abandoned Mines 1.2.1. Existing mines and trains need no conversion.
+**Multiplayer update.** Install 1.2.3 on the server and on every client before riding. The cage now synchronizes each rider’s position separately. Existing mines and trains need no conversion.
 
 ![Copper Crown surface cage with the call button to the right](docs/landing.png)
 
@@ -22,8 +22,8 @@ This compatibility release keeps the gameplay, assets and save format from Aband
 
 1. Start a fresh **Hadal Depths** world with structures enabled. With cheats enabled, run `/descent locate mine`. Add `pine_hollow`, `copper_crown` or `drowned_works` for a specific design. The command surveys candidate locations. Generation conflicts can prevent a building from appearing.
 2. At the surface, right-click the **cage**. If damaged, it tells you the repair cost. Right-click the cage holding an iron ingot with all the supplies in your inventory. Power is restored at every landing. Creative players can repair with one iron ingot in hand.
-3. Step fully onto the deck. Right-click the cage again. Check the boarding status and choose a destination. The current floor is green. Esc cancels. If you stand clear on the platform and choose a floor, the cage travels empty and leaves you there.
-4. Use WASD during travel. The single rider can walk within the guard rails. The lift lets you out on arrival. Sneak to abort and return to your departure landing. The empty cage then travels back.
+3. Have everyone step fully onto the deck. One rider right-clicks the cage and selects a destination for the group. The current floor is green. Esc cancels. Selecting a floor from the platform sends an empty cage and leaves you there. An occupied cage won’t accept a call or dispatch from outside.
+4. Each rider can walk with WASD inside the guard rails. Sneak to return to your departure landing. Other riders continue to their destination. If the last rider leaves before arrival, the empty cage travels back.
 5. To recall an idle cage, press the **gold-colored bamboo button** under **CALL LIFT** at any of the five landings. Wait on the platform, clear of the open shaft. The button sends no rider and opens no menu. Keep the lodestone, copper bulb and opposite chiseled deepslate marker intact. A blocked shaft or a player straddling the threshold can prevent departure.
 
 | Condition | Chance | Iron ingots | Copper ingots | Redstone dust |
@@ -75,4 +75,4 @@ Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.2.2.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.2.3.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
