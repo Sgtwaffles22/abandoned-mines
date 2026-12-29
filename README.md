@@ -1,3 +1,5 @@
+![Abandoned Mines](docs/banner.png)
+
 # Abandoned Mines 1.2.2
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
