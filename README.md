@@ -1,20 +1,24 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.2.3
+# Abandoned Mines 1.2.4
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Download the companion](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/abandoned-mines-v1.2.3) · [Report an issue](https://github.com/Sgtwaffles22/the-long-descent/issues)
+[Download the companion](https://github.com/Sgtwaffles22/abandoned-mines/releases/tag/v1.2.4) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
 
 ## Compatibility
 
-Abandoned Mines 1.2.3 supports **The Long Descent 3.9.0-alpha.13** and **3.9.0-alpha.11**. The alpha.12 experiment already contains mines, so the companion excludes it. Terrain 3.8.2 is also incompatible.
+Abandoned Mines 1.2.4 supports **The Long Descent 3.9.0-alpha.13** and **3.9.0-alpha.11**. The alpha.12 experiment already contains mines, so the companion excludes it. Terrain 3.8.2 is also incompatible.
 
-Back up your world and close Minecraft. Keep one compatible terrain JAR in place. Replace the old companion (including `1.2.1-local.13`, if present) with `descent-mines-1.21.1-1.2.3.jar` in `mods`. Install matching versions on the client and server. The terrain mod works on its own.
+### Updating to 1.2.4
 
-**Multiplayer update.** Install 1.2.3 on the server and on every client before riding. The cage now synchronizes each rider’s position separately. Existing mines and trains need no conversion.
+1. Stop the server and close Minecraft. Remove any older Abandoned Mines JAR and **remove Doodles Mine Guard** from the server if installed. The standalone guard conflicts with the built-in fix.
+2. Put `descent-mines-1.21.1-1.2.4.jar` in `mods/` on the server and every client. Keep the compatible terrain JAR and your existing rail mods.
+3. Start the server and reconnect. Existing mines, trains and multiplayer elevators need no conversion. Distant Horizons settings stay unchanged.
+
+[Version 1.2.4](docs/RAIL-GUARD.md) limits Create's work at the edge of loaded terrain on dedicated servers. Create remains optional. The multiplayer elevator changes from 1.2.3 are included.
 
 ![Copper Crown surface cage with the call button to the right](docs/landing.png)
 
@@ -57,7 +61,7 @@ The default surface block with Create is `create:track`. The narrow track in the
 
 Each underground main line extends **2,048–2,560 blocks each way** from the shaft, for **4,097–5,121 rail positions** including the center. Copper Crown has two main lines. Additional spurs appear farther out. Only the sections inside generated chunks are built. Existing terrain, protected structures and competing world generation can interrupt a route. These lengths describe the generation plan.
 
-If your dedicated server stalls while Create traces rails into unloaded chunks, see [Doodles Mine Guard 1.0.0](extras/doodles-mine-guard/). This experimental server-only add-on targets Create 6.0.10 with Abandoned Mines 1.2.2. It builds separately from the companion.
+On dedicated servers with Create 6.0.10, long lines may connect in stages as chunks load. If a route breaks at a chunk boundary, load both sides and trigger a nearby track update. See the [rail guard guide](docs/RAIL-GUARD.md) for details.
 
 ## Existing worlds
 
@@ -77,4 +81,4 @@ Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.2.3.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.2.4.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.

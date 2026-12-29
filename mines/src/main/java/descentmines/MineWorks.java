@@ -143,6 +143,28 @@ public final class MineWorks {
     return s;
   }
 
+  // Match the bottom gallery footprint used by place(). Reject distant candidates
+  // before the terrain survey so ordinary tracks rarely need a height lookup.
+  static boolean inGallery(ServerLevel level, BlockPos pos) {
+    if (!Level.OVERWORLD.equals(level.dimension()) || pos.getY() > 281 - 64) return false;
+    int tx = Math.floorDiv(pos.getX(), TILE * 16);
+    int tz = Math.floorDiv(pos.getZ(), TILE * 16);
+    for (int d = -2; d <= 2; d++) {
+      for (int axis = 0; axis < (d == 0 ? 1 : 2); axis++) {
+        int i = axis == 0 ? tx + d : tx, j = axis == 0 ? tz : tz + d;
+        var c = candidate(level.getSeed(), i, j);
+        int dx = Math.abs(pos.getX() - c.x), dz = Math.abs(pos.getZ() - c.z);
+        if (Math.min(dx, dz) > 128 || Math.max(dx, dz) > 2560 + 24) continue;
+        Site s = site(level, i, j);
+        if (s == null || s.bottom() != pos.getY()) continue;
+        var local = s.local(pos);
+        if (Math.abs(local.getZ()) <= 128
+            && local.getX() >= -s.west() - 24 && local.getX() <= s.east() + 24) return true;
+      }
+    }
+    return false;
+  }
+
   private static Site survey(ServerLevel l, Candidate c) {
     var gen = l.getChunkSource().getGenerator();
     var profile = (Strata) gen.getBiomeSource();
