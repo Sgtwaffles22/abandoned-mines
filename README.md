@@ -57,6 +57,8 @@ The default surface block with Create is `create:track`. The narrow track in the
 
 Each underground main line extends **2,048–2,560 blocks each way** from the shaft, for **4,097–5,121 rail positions** including the center. Copper Crown has two main lines. Additional spurs appear farther out. Only the sections inside generated chunks are built. Existing terrain, protected structures and competing world generation can interrupt a route. These lengths describe the generation plan.
 
+If your dedicated server stalls while Create traces rails into unloaded chunks, see [Doodles Mine Guard 1.0.0](extras/doodles-mine-guard/). This experimental server-only add-on targets Create 6.0.10 with Abandoned Mines 1.2.2. It builds separately from the companion.
+
 ## Existing worlds
 
 A fresh world is recommended for testing. Old shafts with intact landing markers retain their previous floors. At an old landing, right-click the lodestone to call the cage, then right-click the cage to repair or travel. If an old broken cage is stranded, call it from the surface. Existing chunks keep the old layout. Newly generated lines can end abruptly at old borders. The operator command `/descent widen_spur` targets old restrictive support frames near you.
