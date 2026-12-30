@@ -1,8 +1,8 @@
-![Abandoned Mines](docs/banner.png)
+![Create: Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.3.4
+# Create: Abandoned Mines 1.3.4
 
-An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
+An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda) (formerly The Long Descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
