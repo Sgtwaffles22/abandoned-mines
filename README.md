@@ -6,13 +6,14 @@ An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
+[Companion releases](https://github.com/Sgtwaffles22/create-abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/create-abandoned-mines/issues)
 
 ## Compatibility
 
-Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.2).
+- **Terra Profunda 4.0.x:** install [Create: Abandoned Mines 1.4.0-beta.3](https://github.com/Sgtwaffles22/create-abandoned-mines/releases/tag/v1.4.0-beta.3), a prerelease tested against Terra Profunda 4.0.1. It also supports The Long Descent 3.9.x. See the [beta guide](https://github.com/Sgtwaffles22/create-abandoned-mines/tree/v1.4.0-beta.3#readme) for its newer features.
+- **The Long Descent 3.9.x:** [Abandoned Mines 1.3.4](https://github.com/Sgtwaffles22/create-abandoned-mines/releases/tag/v1.3.4) is the stable release covered by the documentation below. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/terra-profunda/releases/tag/v3.9.2).
 
-Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.3.4 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. Replace the previous companion with the chosen compatible version on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
 ## New in 1.3.4
 
