@@ -28,12 +28,14 @@ def check_package(path):
         require(deps.get("doodles_mine_guard") == "incompatible", "Missing legacy conflict")
         require(deps.get("create") != "required", "Create must remain optional")
         cfg = json.loads(jar.read("descent_mines.mixins.json"))
+        lifts = {"LiftBoarding", "LiftArrival", "LiftSneak"}
+        require(lifts <= set(cfg["mixins"]), "Missing integrated or dedicated lift hooks")
         hooks = {"TrackTick", "TrackRead"}
         require(hooks <= set(cfg["server"]), "Incomplete server hooks")
         for side in ("client", "mixins"):
             require(hooks.isdisjoint(cfg.get(side, [])), "Dedicated hooks on wrong side")
         for name in [cfg["plugin"], "descentmines.MineGuard",
-                     *(cfg["package"] + "." + hook for hook in hooks)]:
+                     *(cfg["package"] + "." + hook for hook in hooks | lifts)]:
             require(name.replace(".", "/") + ".class" in names, f"Missing {name}")
         print("Package OK", version)
 

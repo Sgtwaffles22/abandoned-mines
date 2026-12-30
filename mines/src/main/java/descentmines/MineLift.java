@@ -60,10 +60,10 @@ public final class MineLift extends Entity {
     return Integer.toString(rider.getId());
   }
 
-  private static void offset(CompoundTag deck, Entity rider, float x, float z) {
+  private static void offset(CompoundTag deck, Entity rider, double x, double z) {
     var position = new CompoundTag();
-    position.putFloat("x", x);
-    position.putFloat("z", z);
+    position.putDouble("x", x);
+    position.putDouble("z", z);
     deck.put(key(rider), position);
   }
 
@@ -79,13 +79,13 @@ public final class MineLift extends Entity {
     double speed = 0.17 / Math.max(1, Math.hypot(left, ahead));
     double dx = (left * Math.cos(yaw) - ahead * Math.sin(yaw)) * speed;
     double dz = (ahead * Math.cos(yaw) + left * Math.sin(yaw)) * speed;
-    float edge = Math.max(0, 19f / 16 - p.getBbWidth() / 2 - .01f);
+    double edge = Math.max(0, 19.0 / 16 - p.getBbWidth() / 2);
     var pos = deck.getCompound(key(p));
     offset(
         deck,
         p,
-        Math.clamp((float) (pos.getFloat("x") + dx), -edge, edge),
-        Math.clamp((float) (pos.getFloat("z") + dz), -edge, edge));
+        Math.clamp(pos.getDouble("x") + dx, -edge, edge),
+        Math.clamp(pos.getDouble("z") + dz, -edge, edge));
   }
 
   private void walkPassengers() {
@@ -102,8 +102,11 @@ public final class MineLift extends Entity {
   @Override
   protected void positionRider(Entity rider, Entity.MoveFunction move) {
     if (!hasPassenger(rider)) return;
-    var pos = entityData.get(DECK).getCompound(key(rider));
-    move.accept(rider, getX() + pos.getFloat("x"), getY() + 3.0 / 16, getZ() + pos.getFloat("z"));
+    var deck = entityData.get(DECK);
+    // The passenger packet can precede the offsets. Never default to the center of the cage.
+    if (!deck.contains(key(rider))) return;
+    var pos = deck.getCompound(key(rider));
+    move.accept(rider, getX() + pos.getDouble("x"), getY() + 3.0 / 16, getZ() + pos.getDouble("z"));
     rider.resetFallDistance();
   }
 
@@ -115,6 +118,10 @@ public final class MineLift extends Entity {
   }
 
   private int origin, target;
+  // The client interpolates the last movement over two ticks. Keep riders attached until
+  // that movement AND their last walking offsets have been broadcast with the gate closed.
+  private static final int DOCK_TICKS = 3;
+  private int docking, returnHeld;
   private boolean enginePlaced;
   private int tryAt;
 
@@ -504,7 +511,7 @@ public final class MineLift extends Entity {
     // player. If a mount event is vetoed, nobody can leave without the group.
     var deck = new CompoundTag();
     for (var rider : riders)
-      offset(deck, rider, (float) (rider.getX() - getX()), (float) (rider.getZ() - getZ()));
+      offset(deck, rider, rider.getX() - getX(), rider.getZ() - getZ());
     entityData.set(DECK, deck);
     for (var rider : riders) {
       if (rider.isPassenger() || !rider.startRiding(this, true)) {
@@ -515,12 +522,15 @@ public final class MineLift extends Entity {
       }
     }
     target = dest;
+    docking = returnHeld = 0;
     entityData.set(MOVING, true);
     bell(l, blockPosition());
     if (!ride) tell(p, "Empty cage travelling to Y " + dest);
     for (var rider : riders) {
       if (rider.containerMenu instanceof LiftMenu) rider.closeContainer();
-      tell(rider, "Riding to Y " + dest + " • Sneak to return to your starting floor");
+      rider.setPlayerInput(0, 0, false, false);
+      tell(rider, "Riding to Y " + dest + (riders.size() > 1
+          ? " • Everyone hold sneak to return" : " • Hold sneak to return"));
     }
     return true;
   }
@@ -579,26 +589,23 @@ public final class MineLift extends Entity {
 
   @Override
   public Vec3 getDismountLocationForPassenger(LivingEntity p) {
-    if (level() instanceof ServerLevel l) {
-      int h = getY() == target ? target : origin;
-      var exit = blockPosition().relative(rotation().rotate(Direction.SOUTH), 3);
-      // Other passengers may already have stepped onto the center of the landing.
-      var across = rotation().rotate(Direction.EAST);
-      for (int lateral : new int[] {0, 1, -1}) {
-        var foot = exit.atY(h).relative(across, lateral);
-        if (safe(l, foot)
-            && l.getEntitiesOfClass(
-                    ServerPlayer.class, new AABB(foot), other -> other != p && !other.isSpectator())
-                .isEmpty()) return Vec3.atBottomCenterOf(foot);
+    // Riders walk out through the gate themselves, including after a cancelled boarding.
+    return p.position();
+  }
+
+  private void dock(ServerLevel level) {
+    if (isVehicle() && docking++ < DOCK_TICKS) return;
+    entityData.set(MOVING, false);
+    bell(level, blockPosition());
+    var arrivals = getPassengers();
+    ejectPassengers();
+    for (var rider : arrivals)
+      if (rider instanceof ServerPlayer p) {
+        p.resetFallDistance();
+        p.setShiftKeyDown(false);
+        tell(p, "Landing Y " + target + " • Walk out or select another floor");
       }
-      for (int stop : new int[] {h, origin, target})
-        if (safe(l, exit.atY(stop))) return Vec3.atBottomCenterOf(exit.atY(stop));
-      var s = MineWorks.at(l, blockPosition());
-      if (s != null)
-        for (int stop : s.levels())
-          if (safe(l, exit.atY(stop))) return Vec3.atBottomCenterOf(exit.atY(stop));
-    }
-    return super.getDismountLocationForPassenger(p);
+    origin = target;
   }
 
   @Override
@@ -629,28 +636,35 @@ public final class MineLift extends Entity {
       }
     }
     if (!moving()) return;
+    if (getY() == target) {
+      dock(l);
+      return;
+    }
+    // The car itself makes the return trip. One player cannot drop out into the shaft
+    // or divert a group still travelling to its selected floor.
+    if (target != origin && isVehicle() && getPassengers().stream().allMatch(Entity::isShiftKeyDown)) {
+      if (++returnHeld >= 6) {
+        target = origin;
+        tellPassengers("Returning to Y " + origin);
+      }
+    } else returnHeld = 0;
     walkPassengers();
     int step = Double.compare(target, getY());
     int h = getBlockY() + step;
     if (step != 0 && !clear(l, getBlockX(), step < 0 ? h : h + 2, getBlockZ())) {
-      tellPassengers("Emergency brake • Shaft obstructed");
-      ejectPassengers();
-      if (target != origin) target = origin;
-      if (step == Double.compare(target, getY())) entityData.set(MOVING, false);
+      if (target != origin) {
+        target = origin;
+        tellPassengers("Shaft obstructed • Returning to Y " + origin);
+      } else if (tickCount % 40 == 0) {
+        tellPassengers("Brake held • Clear the shaft at Y " + (step < 0 ? h : h + 2));
+      }
+      // A blocked return path holds the cage closed until the obstruction clears.
       return;
     }
     setPos(getX(), h, getZ());
     if (h == target) {
-      entityData.set(MOVING, false);
-      bell(l, blockPosition());
-      var arrivals = getPassengers();
-      ejectPassengers();
-      for (var rider : arrivals)
-        if (rider instanceof ServerPlayer p) {
-          p.resetFallDistance();
-          tell(p, "Landing Y " + p.getBlockY() + " • Click the cage to select a floor");
-        }
-      origin = target;
+      for (var rider : getPassengers()) positionRider(rider);
+      dock(l);
     } else if (tickCount % 40 == 0) {
       l.playSound(null, blockPosition(), SoundEvents.CHAIN_STEP, SoundSource.BLOCKS, .5f, .7f);
       tellPassengers("Y " + h + "   →   " + target + "    •    " + Math.abs(h - target) + " m");

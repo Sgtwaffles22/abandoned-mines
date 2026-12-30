@@ -3,7 +3,7 @@
   "package": "descentmines.mixin",
   "compatibilityLevel": "JAVA_21",
   "plugin": "descentmines.mixin.MinesMixinPlugin",
-  "mixins": ["MinesMixin", "LithiumLiftMixin"],
+  "mixins": ["MinesMixin", "LithiumLiftMixin", "LiftBoarding", "LiftArrival", "LiftSneak"],
   "server": ["TrackTick", "TrackRead"],
   "injectors": {"defaultRequire": 1}
 }

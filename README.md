@@ -1,6 +1,6 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.3.1-local.391
+# Abandoned Mines 1.3.2
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
@@ -10,11 +10,15 @@ An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-
 
 ## Compatibility
 
-This compatibility release adds [The Long Descent 3.9.1](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.1) to the accepted versions and keeps support for 3.9.0, alpha.11 and alpha.13. The alpha.12 experiment includes mines and remains excluded. All gameplay code and assets are identical to Abandoned Mines 1.3.1.
+Use [The Long Descent 3.9.1](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.1), 3.9.0, 3.9.0-alpha.11 or 3.9.0-alpha.13. The alpha.12 experiment includes mines and remains excluded.
 
-[Download Abandoned Mines 1.3.1-local.391](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.1-local.391/descent-mines-1.21.1-1.3.1-local.391.jar). Close Minecraft and stop the server. Replace the previous companion on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+[Download Abandoned Mines 1.3.2](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.2/descent-mines-1.21.1-1.3.2.jar). Close Minecraft, stop the server and back up your world. Replace the previous companion on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
-**New in 1.3.0** — Start with a short railway and use the Mine Survey Bench to extend it in the direction you choose.
+## New in 1.3.2
+
+- Zoom and pan the [Mine Survey Bench map](#mine-survey-bench). Fungal terrain is diggable. If a route is blocked, check the marked location.
+- Ride the elevator from the spot where you boarded. When the gate opens, walk out or choose the next floor.
+- Newly assembled [Pit Pony locomotives](#pit-pony-controls) have two narrow-gauge bogeys under the control stands, exterior brass ladders and three seats.
 
 Main tunnels and connecting branches use deepslate bricks at Pine Hollow, polished blackstone bricks at Copper Crown and mossy stone bricks at The Drowned Works. Only short spurs use Create girder frames. Without Create, spurs keep their original wood or brick supports. Previously generated chunks keep their existing frames.
 
@@ -25,7 +29,7 @@ Main tunnels and connecting branches use deepslate bricks at Pine Hollow, polish
 1. Start a fresh **Hadal Depths** world with structures enabled. With cheats enabled, run `/descent locate mine`. Add `pine_hollow`, `copper_crown` or `drowned_works` for a specific design. The command surveys candidate locations. Generation conflicts can prevent a building from appearing.
 2. At the surface, right-click the **cage**. If damaged, it tells you the repair cost. Right-click the cage holding an iron ingot with all the supplies in your inventory. Power is restored at every landing. Creative players can repair with one iron ingot in hand.
 3. Have everyone step fully onto the deck. One rider right-clicks the cage and selects a destination for the group. The current floor is green. Esc cancels. Selecting a floor from the platform sends an empty cage and leaves you there. An occupied cage won’t accept a call or dispatch from outside.
-4. Each rider can walk with WASD inside the guard rails. Sneak to return to your departure landing. Other riders continue to their destination. If the last rider leaves before arrival, the empty cage travels back.
+4. Walk with WASD while the lift moves. Boarding and arrival preserve your position on the deck. To return early, hold sneak for six ticks. In a group, everyone must hold sneak together. The cage travels back with you aboard. If a new obstruction blocks travel, the cage reverses to the starting floor or holds the brake until the return path clears.
 5. To recall an idle cage, press the **gold-colored bamboo button** under **CALL LIFT** at any of the five landings. Wait on the platform, clear of the open shaft. The button sends no rider and opens no menu. Keep the lodestone, copper bulb and opposite chiseled deepslate marker intact. A blocked shaft or a player straddling the threshold can prevent departure.
 
 | Condition | Chance | Iron ingots | Copper ingots | Redstone dust |
@@ -63,11 +67,13 @@ New main lines reach 48 blocks each way from the bottom station. Each side keeps
 
 Look beside the bottom landing for the copper-trimmed table with a map on top. You can also craft one. Across the top row place paper, a compass and paper. Across the middle place an iron ingot, a crafting table and an iron ingot. Put one copper ingot in the bottom center.
 
-1. Right-click the bench. The north-up map covers 177 × 177 blocks at bench height. Gold lines are rails, outlined squares are rail ends and blue marks the bench. Move the cursor over the map to read coordinates. Dark unsurveyed squares are outside the loaded area.
+1. Right-click the bench. The north-up map covers 177 × 177 blocks at bench height. Gold lines are rails, outlined squares are rail ends and blue marks the bench. Move the cursor over the map to read coordinates. Dark unsurveyed squares are outside the loaded area. Scroll over the map to zoom from 1× to 8× around the pointer. Hold the left button and drag to pan while zoomed in. Right-click the map to return to the full survey.
 2. Click an end or cycle with the arrows. Pick a destination dot or use the direction and distance buttons. Single lines can run straight for 8, 16, 24 or 32 blocks. A left or right bend runs 8 blocks forward before turning and costs at least 16 blocks. Both tracks of a twin line extend straight together.
 3. The panel shows inventory counts and the price. Each 8 blocks of **one track** costs **2 iron ingots, 4 planks and 8 rails**. Mix any planks. Use regular rails with vanilla tracks or the matching narrow-gauge track with Create and Steam ’n’ Rails. Keep materials in your main inventory or hotbar. Creative building is free.
-4. Check the preview before confirming. **Build shaft** excavates the route immediately, including ordinary stone and ore, without returning drops. It installs a track bed, lights and rails. Main lines use brick frames. Extending a spur with steel frames continues the girders. Fluids, containers, other tracks, protected blocks and unloaded sections can prevent construction. Avoid routes through player builds made of natural rock. The server rechecks the route and payment before building.
+4. Check the preview before confirming. **Build shaft** excavates the route immediately, including stone, ore, mycelium, mushrooms and other natural cave growth, without returning drops. It installs a track bed, lights and rails. Main lines use brick frames. Extending a spur with steel frames continues the girders. A red marker identifies the first obstruction. The panel names the block or explains a map or loading limit. Fluids, machinery, containers, other tracks and protected blocks can prevent construction. Avoid routes through player builds made of natural rock. The server rechecks the route and payment before building.
 5. Reopen to survey the new end. For longer lines move the bench toward the work site on the same Y level as the track. A rail end needs at least three straight supported track blocks. Carry a spare bench to expand an existing mine.
+
+![A 24-block turn at 3× zoom](docs/survey-map.png)
 
 ## Existing worlds
 
@@ -75,7 +81,9 @@ A fresh world is recommended for testing. Old shafts with intact landing markers
 
 ## Pit Pony controls
 
-Both stands face the center seat. Choose the stand at the end you want to drive toward, then press forward. The change applies to newly assembled engines. Existing Create trains keep their saved blocks.
+Walk into either exterior brass ladder to climb onto the open side step. The colored seat between the controls is for the driver. The two light gray seats are for passengers. Face the stand at the end you want to drive toward, then press forward.
+
+Each control stand sits over a small narrow-gauge bogey, one block in from the end. The engine spawns assembled. Keep it assembled to preserve the compact wheelbase. Create 6.0.10 stations require at least three blocks between bogey centers for manual assembly, so a disassembled engine needs wider spacing to reassemble. Existing saved trains keep their original blocks and wheelbase.
 
 ![Pit Pony with two control stands facing the driver's seat](docs/pit-pony.png)
 
@@ -87,4 +95,4 @@ Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.3.1-local.391.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.3.2.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.

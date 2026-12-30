@@ -2,6 +2,8 @@ package descentmines;
 
 import static net.minecraft.world.level.block.Blocks.*;
 
+import descentmines.SurveyMenu.Problem;
+import descentmines.SurveyMenu.Reason;
 import descentmines.SurveyMenu.Route;
 import java.util.*;
 import net.minecraft.core.*;
@@ -24,19 +26,20 @@ final class TunnelPlan {
       Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
   private final Route route;
 
+  // The Long Descent uses these as cave floors, seams and vegetation. Keep the
+  // list explicit so ordinary building blocks and machinery still stop a cut.
+  private static final Set<Block> CAVE_MATERIALS =
+      Set.of(
+          GRAVEL, DIRT, CLAY, CALCITE, DRIPSTONE_BLOCK, POINTED_DRIPSTONE, SMOOTH_BASALT,
+          BASALT, BLACKSTONE, PACKED_ICE, BLUE_ICE, MYCELIUM, RED_MUSHROOM, BROWN_MUSHROOM,
+          MUSHROOM_STEM, RED_MUSHROOM_BLOCK, BROWN_MUSHROOM_BLOCK, ROOTED_DIRT, MOSS_BLOCK,
+          MOSS_CARPET, AZALEA, AZALEA_LEAVES, SHORT_GRASS, HANGING_ROOTS, GLOW_LICHEN,
+          AMETHYST_BLOCK, AMETHYST_CLUSTER, MAGMA_BLOCK);
+
   static boolean rock(BlockState s) {
     return s.is(BlockTags.BASE_STONE_OVERWORLD)
         || s.is(Tags.Blocks.ORES)
-        || s.is(GRAVEL)
-        || s.is(DIRT)
-        || s.is(CLAY)
-        || s.is(CALCITE)
-        || s.is(DRIPSTONE_BLOCK)
-        || s.is(SMOOTH_BASALT)
-        || s.is(BASALT)
-        || s.is(BLACKSTONE)
-        || s.is(PACKED_ICE)
-        || s.is(BLUE_ICE);
+        || CAVE_MATERIALS.contains(s.getBlock());
   }
 
   private static boolean cap(BlockState s) {
@@ -124,18 +127,19 @@ final class TunnelPlan {
     return south ? RailShape.SOUTH_WEST : RailShape.NORTH_WEST;
   }
 
-  static boolean clear(ServerLevel l, Route route) {
-    return new TunnelPlan(l, route).check(l, null) == null;
+  static Problem preview(ServerLevel l, Route route) {
+    return new TunnelPlan(l, route).check(l, null);
   }
 
-  private String check(ServerLevel l, ServerPlayer player) {
+  private Problem check(ServerLevel l, ServerPlayer player) {
     var tip = route.tip();
     for (var e : blocks.entrySet()) {
       var at = e.getKey();
-      if (l.isOutsideBuildHeight(at) || !l.getWorldBorder().isWithinBounds(at) || !l.hasChunkAt(at))
-        return "Move the bench closer to the rail end.";
+      if (l.isOutsideBuildHeight(at) || !l.getWorldBorder().isWithinBounds(at))
+        return new Problem(Reason.WORLD_LIMIT, at);
+      if (!l.hasChunkAt(at)) return new Problem(Reason.UNLOADED, at);
       if (player != null && !l.mayInteract(player, at))
-        return "Protected area at " + at.toShortString();
+        return new Problem(Reason.PROTECTED, at);
       var old = l.getBlockState(at);
       if (old == e.getValue()) continue;
       // Only the first cut can remove a generated masonry end wall.
@@ -150,17 +154,17 @@ final class TunnelPlan {
           || !old.getFluidState().isEmpty()
           || old.getDestroySpeed(l, at) < 0
           || !(old.isAir() || rock(old) || first && cap(old)))
-        return "Obstruction at " + at.toShortString();
+        return new Problem(Reason.BLOCK, at, old.getBlock());
       if (player != null) {
         if (!old.isAir()
             && NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(l, at, old, player)).isCanceled())
-          return "Excavation denied at " + at.toShortString();
+          return new Problem(Reason.DENIED, at);
         if (!e.getValue().isAir()
             && !l.getEntities(
                     (net.minecraft.world.entity.Entity) null,
                     new AABB(at),
                     entity -> !entity.isSpectator() && entity.isAlive())
-                .isEmpty()) return "Clear the work site at " + at.toShortString();
+                .isEmpty()) return new Problem(Reason.OCCUPIED, at);
       }
     }
     return null;
@@ -170,7 +174,7 @@ final class TunnelPlan {
     var l = p.serverLevel();
     var plan = new TunnelPlan(l, r);
     var error = plan.check(l, p);
-    if (error != null) return error;
+    if (error != null) return error.description();
     if (l.captureBlockSnapshots || !l.capturedBlockSnapshots.isEmpty() || l.restoringBlockSnapshots)
       return "Construction busy. Try again.";
     List<BlockSnapshot> edits = new ArrayList<>();

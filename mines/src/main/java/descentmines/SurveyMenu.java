@@ -3,6 +3,7 @@ package descentmines;
 import java.util.*;
 import java.util.function.Supplier;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -12,6 +13,7 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.Block;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -25,12 +27,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
           "survey",
           () ->
               IMenuTypeExtension.create(
-                  (id, inv, buf) ->
-                      new SurveyMenu(
-                          id,
-                          buf.readBlockPos(),
-                          buf.readByteArray(SurveyMenu.SIZE * SurveyMenu.SIZE),
-                          buf.readList(Tip::read))));
+                  (id, inv, buf) -> new SurveyMenu(id, buf.readBlockPos(), buf)));
 
   static void register(IEventBus bus) {
     TYPES.register(bus);
@@ -47,6 +44,51 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public final BlockPos bench;
   public final byte[] map;
   public final List<Tip> tips;
+  public final Map<Integer, Problem> problems;
+
+  public enum Reason {
+    RANGE("Beyond map"),
+    UNLOADED("Not loaded"),
+    WORLD_LIMIT("World limit"),
+    BLOCK("Obstruction"),
+    PROTECTED("Protected area"),
+    DENIED("Excavation denied"),
+    OCCUPIED("Clear the work site");
+
+    public final String label;
+
+    Reason(String label) {
+      this.label = label;
+    }
+  }
+
+  public record Problem(Reason reason, BlockPos pos, Block block) {
+    Problem(Reason reason, BlockPos pos) {
+      this(reason, pos, null);
+    }
+
+    public String description() {
+      String name = block == null ? reason.label : block.getName().getString();
+      return name + " at " + pos.toShortString();
+    }
+
+    // Keep the 177x177 survey below the menu packet limit. Even the farthest
+    // target is at most 88 + 32 blocks from the bench on either axis.
+    void write(FriendlyByteBuf buf, BlockPos bench) {
+      buf.writeEnum(reason);
+      buf.writeByte(pos.getX() - bench.getX());
+      buf.writeByte(pos.getY() - bench.getY());
+      buf.writeByte(pos.getZ() - bench.getZ());
+      if (reason == Reason.BLOCK) buf.writeVarInt(BuiltInRegistries.BLOCK.getId(block));
+    }
+
+    static Problem read(FriendlyByteBuf buf, BlockPos bench) {
+      var reason = buf.readEnum(Reason.class);
+      var pos = bench.offset(buf.readByte(), buf.readByte(), buf.readByte());
+      var block = reason == Reason.BLOCK ? BuiltInRegistries.BLOCK.byId(buf.readVarInt()) : null;
+      return new Problem(reason, pos, block);
+    }
+  }
 
   public record Tip(BlockPos pos, Direction direction, boolean twin, int available) {
     static Tip read(FriendlyByteBuf b) {
@@ -96,13 +138,26 @@ public final class SurveyMenu extends AbstractContainerMenu {
     }
   }
 
-  private SurveyMenu(int id, BlockPos bench, byte[] map, List<Tip> tips) {
+  private SurveyMenu(int id, BlockPos bench, FriendlyByteBuf buf) {
+    this(
+        id,
+        bench,
+        buf.readByteArray(SIZE * SIZE),
+        buf.readList(Tip::read),
+        buf.isReadable()
+            ? buf.readMap(FriendlyByteBuf::readVarInt, b -> Problem.read(b, bench))
+            : Map.of());
+  }
+
+  private SurveyMenu(
+      int id, BlockPos bench, byte[] map, List<Tip> tips, Map<Integer, Problem> problems) {
     super(TYPE.get(), id);
     if (map.length != SIZE * SIZE || tips.size() > 12)
       throw new IllegalArgumentException("Invalid mine survey");
     this.bench = bench;
     this.map = map;
     this.tips = List.copyOf(tips);
+    this.problems = Map.copyOf(problems);
   }
 
   static boolean valid(Player p, BlockPos pos) {
@@ -155,25 +210,31 @@ public final class SurveyMenu extends AbstractContainerMenu {
       }
     raw.sort(Comparator.comparingDouble(t -> t.pos.distSqr(pos)));
     var tips = new ArrayList<Tip>();
+    var problems = new LinkedHashMap<Integer, Problem>();
     for (var t : raw) {
       int mask = 0;
       for (int i = 0; i < (t.twin ? 4 : OPTIONS); i++) {
         var route = t.route(i);
         var target = route.at(route.length);
-        if (Math.abs(target.getX() - pos.getX()) > R - 2
-            || Math.abs(target.getZ() - pos.getZ()) > R - 2) continue;
-        if (TunnelPlan.clear(l, route)) mask |= 1 << i;
+        boolean outside =
+            Math.abs(target.getX() - pos.getX()) > R - 2
+                || Math.abs(target.getZ() - pos.getZ()) > R - 2;
+        var problem = outside ? new Problem(Reason.RANGE, target) : TunnelPlan.preview(l, route);
+        if (problem == null) mask |= 1 << i;
+        else problems.put(tips.size() * OPTIONS + i, problem);
       }
       tips.add(new Tip(t.pos, t.direction, t.twin, mask));
       if (tips.size() == 12) break;
     }
     p.openMenu(
         new SimpleMenuProvider(
-            (id, inv, who) -> new SurveyMenu(id, pos, map, tips), Component.literal("Mine survey")),
+            (id, inv, who) -> new SurveyMenu(id, pos, map, tips, problems),
+            Component.literal("Mine survey")),
         b -> {
           b.writeBlockPos(pos);
           b.writeByteArray(map);
           b.writeCollection(tips, (out, t) -> t.write(out));
+          b.writeMap(problems, FriendlyByteBuf::writeVarInt, (out, issue) -> issue.write(out, pos));
         });
   }
 

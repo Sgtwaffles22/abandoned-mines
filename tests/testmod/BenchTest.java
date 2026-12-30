@@ -50,6 +50,24 @@ public class BenchTest {
     int id = k * 10 + opt;
     var r = m.tips.get(k).route(opt);
     require(r.tip().twin() == twin, "width");
+    // Reproduce the fungal cave floor and giant mushrooms that blocked every
+    // starter main and spur at a Copper Crown site. These must be excavatable
+    // on the server as well as visible as terrain on the survey map.
+    var cave =
+        List.of(
+            Blocks.MYCELIUM, Blocks.RED_MUSHROOM, Blocks.MUSHROOM_STEM, Blocks.RED_MUSHROOM_BLOCK,
+            Blocks.ROOTED_DIRT, Blocks.MOSS_BLOCK, Blocks.BROWN_MUSHROOM, Blocks.AMETHYST_BLOCK);
+    for (int i = 0; i < cave.size(); i++)
+      l.setBlock(
+          r.at(2 + i / 2).above(i % 2),
+          cave.get(i).defaultBlockState(),
+          Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+    m = open(p, at);
+    require(m.tips.get(k).allowed(opt) && !m.problems.containsKey(id), "fungal cave blocked");
+    int dx = r.at(2).getX() - at.getX(), dz = r.at(2).getZ() - at.getZ();
+    require(
+        m.map[(SurveyMenu.R + dz) * SurveyMenu.SIZE + SurveyMenu.R + dx] == SurveyMenu.ROCK,
+        "mycelium reported as structure");
     p.getInventory().clearContent();
     p.getInventory().items.set(0, new ItemStack(Items.IRON_INGOT, 10));
     require(
@@ -67,6 +85,19 @@ public class BenchTest {
             && l.getBlockState(r.at(1)) == start
             && SurveyMenu.have(p, 0) == 10,
         "blocked");
+    for (var block : List.of(Blocks.BARREL, Blocks.WATER, Blocks.BEDROCK, Blocks.IRON_BLOCK)) {
+      l.setBlock(obstruction, block.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+      m = open(p, at);
+      var issue = m.problems.get(id);
+      require(
+          !m.tips.get(k).allowed(opt)
+              && issue != null
+              && issue.pos().equals(obstruction)
+              && issue.block() == block
+              && !m.clickMenuButton(p, id)
+              && SurveyMenu.have(p, 0) == 10,
+          "expected protected obstruction " + block + ", saw " + issue);
+    }
     l.setBlock(obstruction, old, 2);
     m = open(p, at);
     var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
@@ -88,6 +119,8 @@ public class BenchTest {
     }
     m = open(p, at);
     require(m.clickMenuButton(p, id), "build");
+    require(l.getBlockState(r.at(2).above()).isAir(), "mushroom not cleared");
+    System.out.println("BENCH PASS fungal cave and protected obstructions " + s.kind());
     require(!m.clickMenuButton(p, id), "replay");
     require(
         SurveyMenu.have(p, 0) == 10 - r.cost(0)

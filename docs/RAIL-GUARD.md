@@ -1,10 +1,10 @@
-# Mine rail updates in 1.3.1
+# Mine rail updates in 1.3.2
 
-The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Abandoned Mines. Remove the old guard JAR before starting. For terrain 3.9.1, install Abandoned Mines 1.3.1-local.391 on the server and every client. See the [installation guide](../README.md#compatibility).
+The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Abandoned Mines. Remove the old guard JAR before starting. For terrain 3.9.1, install Abandoned Mines 1.3.2 on the server and every client. See the [installation guide](../README.md#compatibility).
 
 ## Why exploration could stall
 
-Create traces connected rails when scheduled block ticks add rails to its network. An existing 1.2.4 main line can span over 4,000 blocks. Version 1.3.1 generates a 97-block starter line and allows players to extend it at a bench. Near a frontier the server thread could end up waiting for a chunk outside the loaded area. A thread dump during reproduction showed this path.
+Create traces connected rails when scheduled block ticks add rails to its network. An existing 1.2.4 main line can span over 4,000 blocks. Version 1.3.2 generates a 97-block starter line and allows players to extend it at a bench. Near a frontier the server thread could end up waiting for a chunk outside the loaded area. A thread dump during reproduction showed this path.
 
 ```text
 TrackBlock.tick
@@ -35,4 +35,4 @@ Train movement, rail removal and ordinary scheduled track updates outside these 
 
 Track discovery can finish in stages. If a connection remains missing, load both sides and trigger a nearby track update. Check signaling before dispatching a train. A saved graph can retain a boundary after downgrading.
 
-To roll back, stop Minecraft and restore the previous matching Abandoned Mines version on the server and clients. Do not combine the standalone guard with this build. Back up worlds before updating. Versions before 1.3.1 do not include the Mine Survey Bench.
+To roll back, stop Minecraft and restore the previous matching Abandoned Mines version on the server and clients. Do not combine the standalone guard with this build. Back up worlds before updating. Versions before 1.3.0 do not include the Mine Survey Bench.

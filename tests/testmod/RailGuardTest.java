@@ -58,6 +58,10 @@ public final class RailGuardTest {
     // A paid bench turn at another height, outside all generated mine bounds.
     var rail = MineTrack.get();
     var at = plain.south(3);
+    // The simulated operator has no view-distance ticket. Load the four chunks
+    // spanned by the 8 east, 8 south bend before the menu's loaded-only survey.
+    for (int x : new int[] {0, 10})
+      for (int z : new int[] {0, 8}) l.getChunkAt(plain.offset(x, 0, z));
     l.setBlock(at, SurveyBench.BLOCK.get().defaultBlockState(), 2);
     for (int x = -3; x <= 0; x++) {
       l.setBlock(plain.east(x).below(), Blocks.STONE.defaultBlockState(), 2);
@@ -75,7 +79,8 @@ public final class RailGuardTest {
     while (k < m.tips.size() && !m.tips.get(k).pos().equals(plain)) k++;
     require(k < m.tips.size(), "missing artificial tip");
     var route = m.tips.get(k).route(7);
-    require(m.clickMenuButton(p, k * SurveyMenu.OPTIONS + 7), "bench bend at alternate Y");
+    int offer = k * SurveyMenu.OPTIONS + 7;
+    require(m.clickMenuButton(p, offer), "bench bend at alternate Y " + m.problems.get(offer));
     for (int i : new int[] {0, 1, 4, 5, 11, 12, 16}) {
       var q = route.at(i);
       var state = l.getBlockState(q);
