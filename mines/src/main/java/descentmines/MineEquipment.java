@@ -13,19 +13,21 @@ final class MineEquipment {
   // A pole has neither horizontal axis. The crosspiece joins the pole below at each end.
   private static final class Girders {
     static final BlockState POLE = part("metal_girder");
-    static final BlockState X = part("metal_girder", "x", "true");
     static final BlockState Z = part("metal_girder", "z", "true");
-    static final BlockState X_END = part("metal_girder", "x", "true", "bottom", "true");
     static final BlockState Z_END = part("metal_girder", "z", "true", "bottom", "true");
+  }
+
+  static boolean isGirder(BlockState state) {
+    return Girders.POLE != null && state.is(Girders.POLE.getBlock());
   }
 
   static BlockState column(BlockState fallback) {
     return Girders.POLE == null ? fallback : Girders.POLE;
   }
 
-  static BlockState beam(boolean alongX, boolean end, BlockState fallback) {
+  // Spurs run along local X. Site.orient rotates their Z spans with the mine.
+  static BlockState spurBeam(boolean end, BlockState fallback) {
     if (Girders.POLE == null) return fallback;
-    if (alongX) return end ? Girders.X_END : Girders.X;
     return end ? Girders.Z_END : Girders.Z;
   }
 

@@ -21,8 +21,8 @@ public final class MinesMixinPlugin implements IMixinConfigPlugin {
       if (!mod.getModId().equals("create")) continue;
       guard = mod.getVersion().toString().equals("6.0.10");
       if (!guard) {
-        LoggerFactory.getLogger("AbandonedMines").warn(
-            "Skipping dedicated server rail guard for untested Create {}", mod.getVersion());
+        LoggerFactory.getLogger("AbandonedMines")
+            .warn("Skipping dedicated server rail guard for untested Create {}", mod.getVersion());
       }
       break;
     }
@@ -33,9 +33,22 @@ public final class MinesMixinPlugin implements IMixinConfigPlugin {
     return guard || !(mixin.endsWith(".TrackTick") || mixin.endsWith(".TrackRead"));
   }
 
-  @Override public String getRefMapperConfig() { return null; }
-  @Override public List<String> getMixins() { return null; }
-  @Override public void acceptTargets(Set<String> own, Set<String> other) {}
-  @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
-  @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
+  @Override
+  public String getRefMapperConfig() {
+    return null;
+  }
+
+  @Override
+  public List<String> getMixins() {
+    return null;
+  }
+
+  @Override
+  public void acceptTargets(Set<String> own, Set<String> other) {}
+
+  @Override
+  public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
+
+  @Override
+  public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
 }

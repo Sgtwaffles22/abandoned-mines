@@ -82,12 +82,18 @@ public final class MineWorks {
               .orElse(AIR);
     }
 
+    // The 1.2.4 survey is still needed for rail ticks in existing chunks, including
+    // rotated sites. The 1.3.0 generator only builds the short starter line.
+    private int oldExtent(int side) {
+      return 2049 + Math.floorMod(hash(salt, side, 87, 0), 513);
+    }
+
     public int west() {
-      return 2049 + Math.floorMod(hash(salt, 1, 87, 0), 513);
+      return legacy ? oldExtent(1) : STARTER + 1;
     }
 
     public int east() {
-      return 2049 + Math.floorMod(hash(salt, 2, 87, 0), 513);
+      return legacy ? oldExtent(2) : STARTER + 1;
     }
 
     public int[] levels() {
@@ -110,6 +116,7 @@ public final class MineWorks {
   }
 
   static final int TILE = 112;
+  static final int STARTER = 48;
 
   private record Candidate(int x, int z, long key) {}
 
@@ -143,7 +150,7 @@ public final class MineWorks {
     return s;
   }
 
-  // Match the bottom gallery footprint used by place(). Reject distant candidates
+  // Match the bottom gallery footprint from 1.2.4. Reject distant candidates
   // before the terrain survey so ordinary tracks rarely need a height lookup.
   static boolean inGallery(ServerLevel level, BlockPos pos) {
     if (!Level.OVERWORLD.equals(level.dimension()) || pos.getY() > 281 - 64) return false;
@@ -154,12 +161,13 @@ public final class MineWorks {
         int i = axis == 0 ? tx + d : tx, j = axis == 0 ? tz : tz + d;
         var c = candidate(level.getSeed(), i, j);
         int dx = Math.abs(pos.getX() - c.x), dz = Math.abs(pos.getZ() - c.z);
-        if (Math.min(dx, dz) > 128 || Math.max(dx, dz) > 2560 + 24) continue;
+        if (Math.min(dx, dz) > 128 || Math.max(dx, dz) > 2561 + 24) continue;
         Site s = site(level, i, j);
         if (s == null || s.bottom() != pos.getY()) continue;
         var local = s.local(pos);
         if (Math.abs(local.getZ()) <= 128
-            && local.getX() >= -s.west() - 24 && local.getX() <= s.east() + 24) return true;
+            && local.getX() >= -s.oldExtent(1) - 24
+            && local.getX() <= s.oldExtent(2) + 24) return true;
       }
     }
     return false;
@@ -277,32 +285,16 @@ public final class MineWorks {
     var cp = chunk.getPos();
     int tx = Math.floorDiv(cp.x, TILE), tz = Math.floorDiv(cp.z, TILE);
     var l = region.getLevel();
-    // A haul road can span survey squares. Query only deterministic candidates
-    // whose bounding boxes reach this chunk, never generate neighbouring chunks.
-    var sites = new ArrayList<Site>(2);
-    // Short-axis extent is < 128 blocks, with a 256-block margin inside each tile.
-    // Check the row and the column exactly once, even for the center tile.
-    for (int d = -2; d <= 2; d++) {
-      for (int axis = 0; axis < (d == 0 ? 1 : 2); axis++) {
-        int i = axis == 0 ? tx + d : tx, j = axis == 0 ? tz : tz + d;
-        var c = candidate(l.getSeed(), i, j);
-        int dx = Math.abs(cp.x - (c.x >> 4)), dz = Math.abs(cp.z - (c.z >> 4));
-        if (Math.max(dx, dz) > 162 || Math.min(dx, dz) > 8) continue;
-        var s = site(l, i, j);
-        if (s == null || (s.swapsAxes() ? dx : dz) > 8) continue;
-        var lo = s.local(cp.getBlockAt(0, 0, 0));
-        var hi = s.local(cp.getBlockAt(15, 0, 15));
-        if (Math.max(lo.getX(), hi.getX()) < -s.west() - 24
-            || Math.min(lo.getX(), hi.getX()) > s.east() + 24) continue;
-        sites.add(s);
-      }
-    }
-    // In a shared depth band build the nearest station's approach last.
-    sites.sort(
-        Comparator.comparingLong(
-                (Site s) -> s.at(0, 0, 0).distManhattan(cp.getMiddleBlockPosition(0)))
-            .reversed());
-    for (var s : sites) placeSite(region, chunk, structures, profile, s);
+    // Starter galleries and their first side workings fit inside the survey tile.
+    var c = candidate(l.getSeed(), tx, tz);
+    if (Math.max(Math.abs(cp.x - (c.x >> 4)), Math.abs(cp.z - (c.z >> 4))) > 8) return;
+    var s = site(l, tx, tz);
+    if (s == null) return;
+    var lo = s.local(cp.getBlockAt(0, 0, 0));
+    var hi = s.local(cp.getBlockAt(15, 0, 15));
+    if (Math.max(lo.getX(), hi.getX()) < -STARTER - 24
+        || Math.min(lo.getX(), hi.getX()) > STARTER + 24) return;
+    placeSite(region, chunk, structures, profile, s);
   }
 
   private static void placeSite(
@@ -356,7 +348,7 @@ public final class MineWorks {
   private final Site s;
   private final Kind kind;
   private final int x0, z0, x1, z1, y;
-  private final Block wall, post, floor;
+  private final Block wall, post, floor, brick;
   private final MineTrack track;
 
   private MineWorks(WorldGenRegion w, Site site, ChunkPos cp) {
@@ -382,7 +374,16 @@ public final class MineWorks {
         kind == Kind.PINE
             ? SPRUCE_PLANKS
             : kind == Kind.COPPER ? POLISHED_DEEPSLATE : DARK_OAK_PLANKS;
+    brick = supportBrick(kind);
     track = MineTrack.get();
+  }
+
+  static Block supportBrick(Kind kind) {
+    return switch (kind) {
+      case PINE -> DEEPSLATE_BRICKS;
+      case COPPER -> POLISHED_BLACKSTONE_BRICKS;
+      case FLOOD -> MOSSY_STONE_BRICKS;
+    };
   }
 
   private boolean safe(StructureManager structures) {
@@ -552,9 +553,11 @@ public final class MineWorks {
         int end = 10 + dir * length;
         boolean wet = kind == Kind.FLOOD && r.nextBoolean();
         int spur = sign * (13 + r.nextInt(9)), junction = end - dir * 15;
-        plans.add(new Branch(x, dir, end, wet, spur, junction));
+        // Consume the original random sequence so the first branch on each side stays put.
+        if (s.legacy || i < STARTER - 8) plans.add(new Branch(x, dir, end, wet, spur, junction));
       }
     }
+    if (!s.legacy) return plans;
     // Use independent random streams so longer routes preserve the original junctions.
     west = s.west();
     east = s.east();
@@ -583,7 +586,7 @@ public final class MineWorks {
       points.add(new Turnout(b.x, 10 + (kind == Kind.COPPER ? 2 * b.dir : 0), 0, b.dir));
       points.add(new Turnout(b.x, b.junction, Integer.signum(b.spur), 0));
     }
-    gallery(-west, east, 10, width, true);
+    gallery(-west, east, 10, width, Tunnel.MAIN);
     for (var b : plans) branch(b.x, b.dir, b.end, b.wet, b.spur, b.junction);
     if (kind == Kind.FLOOD) cistern();
     int half = kind == Kind.COPPER ? 14 : 9;
@@ -596,6 +599,7 @@ public final class MineWorks {
     clip(-half, y - 1, 11 - width, half, y - 1, 9 + width, floor);
     station(half, roof);
     machineShop(half);
+    detail(4, 0, 5, SurveyBench.BLOCK.get());
     clip(-half + 2, y, -4, -half + 3, y, -4, CRAFTING_TABLE);
     clip(half - 2, y, -3, half - 2, y, -1, kind == Kind.COPPER ? BLAST_FURNACE : FURNACE);
     cache(half - 2, y, 2);
@@ -612,8 +616,17 @@ public final class MineWorks {
     return true;
   }
 
-  private void frame(int x, int z, int radius, boolean alongX) {
-    var pole = MineEquipment.column(post.defaultBlockState());
+  private enum Tunnel {
+    MAIN,
+    BRANCH,
+    SPUR
+  }
+
+  private void frame(int x, int z, int radius, Tunnel tunnel) {
+    // Only the short spur uses Create steel. Orientation is local to the mine.
+    boolean alongX = tunnel == Tunnel.BRANCH;
+    boolean spur = tunnel == Tunnel.SPUR;
+    var pole = spur ? MineEquipment.column(post.defaultBlockState()) : brick.defaultBlockState();
     for (int i = -radius; i <= radius; i++) {
       int a = alongX ? x + i : x, b = alongX ? z : z + i;
       if (!local(a, b)) continue;
@@ -622,11 +635,12 @@ public final class MineWorks {
         put(a, y - 1, b, wall);
         for (int h = 0; h < 5; h++) set(a, y + h, b, pole);
       }
-      set(a, y + 5, b, MineEquipment.beam(alongX, end, post.defaultBlockState()));
+      set(a, y + 5, b, spur ? MineEquipment.spurBeam(end, post.defaultBlockState()) : pole);
     }
   }
 
-  private void gallery(int a, int b, int z, int width, boolean main) {
+  private void gallery(int a, int b, int z, int width, Tunnel tunnel) {
+    boolean main = tunnel == Tunnel.MAIN;
     if (x1 < a || x0 > b || z1 < z - width || z0 > z + width) return;
     // Leave five blocks across each track and four above the rail bed, including under lamps.
     int high = 6;
@@ -639,7 +653,7 @@ public final class MineWorks {
         continue;
       }
       if (Math.floorMod(x, 6) == 0) {
-        frame(x, z, width - 1, false);
+        frame(x, z, width - 1, tunnel);
         if (Math.floorMod(x, 12) == 0) pendant(x, high - 2, z, 0);
         if (main) {
           for (int f : new int[] {-1, 1}) {
@@ -703,7 +717,7 @@ public final class MineWorks {
         }
       }
       if (z % 7 == 0) {
-        frame(x, z, 3, true);
+        frame(x, z, 3, Tunnel.BRANCH);
         if (z % 21 == 0 && x - 1 >= x0 && x - 1 <= x1) lamp(x - 1, y + 4, z);
       }
     }
@@ -711,7 +725,7 @@ public final class MineWorks {
     clip(x - 4, y, entry, x + 4, y + 3, entry, AIR);
     clip(x - 4, y - 1, entry, x + 4, y - 1, entry, floor);
     int tip = x + spur;
-    gallery(Math.min(x - 3, tip), Math.max(x + 3, tip), junction, 4, false);
+    gallery(Math.min(x - 3, tip), Math.max(x + 3, tip), junction, 4, Tunnel.SPUR);
     clip(x - 2, y, junction - 4, x + 2, y + 3, junction + 4, AIR);
     clip(x - 2, y - 1, junction - 4, x + 2, y - 1, junction + 4, floor);
     clip(x - 5, y - 2, end - 5, x + 5, y + 6, end + 5, wall);

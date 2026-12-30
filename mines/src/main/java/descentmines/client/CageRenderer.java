@@ -15,6 +15,8 @@ public final class CageRenderer extends EntityRenderer<MineLift> {
         (EntityRenderersEvent.RegisterRenderers e) ->
             e.registerEntityRenderer(MineLift.TYPE.get(), CageRenderer::new));
     bus.addListener(
+        (RegisterMenuScreensEvent e) -> e.register(SurveyMenu.TYPE.get(), SurveyScreen::new));
+    bus.addListener(
         (RegisterMenuScreensEvent e) -> e.register(LiftMenu.TYPE.get(), LiftScreen::new));
   }
 

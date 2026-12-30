@@ -13,6 +13,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 public final class DescentMines {
   public DescentMines(IEventBus bus) {
     MineLift.register(bus);
+    SurveyBench.register(bus);
     if (FMLEnvironment.dist == Dist.CLIENT) descentmines.client.CageRenderer.register(bus);
     NeoForge.EVENT_BUS.addListener(DescentMines::commands);
   }

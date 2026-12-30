@@ -3,7 +3,8 @@ package descentmines;
 import java.lang.reflect.*;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.*;
 import net.minecraft.world.level.block.state.properties.*;
@@ -42,7 +43,7 @@ final class MineCurve {
   // Each endpoint knows the full curve, with one primary for rendering and drops.
   @SuppressWarnings("unchecked")
   static void connect(
-      WorldGenRegion world, BlockPos here, BlockPos there, Vec3 axis, Vec3 other, boolean primary) {
+      LevelAccessor world, BlockPos here, BlockPos there, Vec3 axis, Vec3 other, boolean primary) {
     var state = world.getBlockState(here);
     if (state.getBlock() != MineTrack.get().east().getBlock()) return;
     var turn = (BooleanProperty) state.getBlock().getStateDefinition().getProperty("turn");
@@ -60,7 +61,12 @@ final class MineCurve {
               primary,
               false,
               material.invoke(state.getBlock()));
-      ((Map<BlockPos, Object>) connections.invoke(tile)).put(there, connection);
+      if (world instanceof ServerLevel) {
+        tile.getClass()
+            .getMethod("addConnection", curve.getDeclaringClass())
+            .invoke(tile, connection);
+        tile.setChanged();
+      } else ((Map<BlockPos, Object>) connections.invoke(tile)).put(there, connection);
       world.scheduleTick(here, state.getBlock(), 2);
     } catch (ReflectiveOperationException ex) {
       throw new IllegalStateException("Cannot attach mine turnout", ex);

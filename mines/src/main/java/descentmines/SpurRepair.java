@@ -154,7 +154,7 @@ public final class SpurRepair {
       boolean end = Math.abs(z) == 3;
       var cap = p.offset(0, 5, z);
       var top = l.getBlockState(cap);
-      var beam = MineEquipment.beam(false, end, post.defaultBlockState());
+      var beam = MineEquipment.spurBeam(end, post.defaultBlockState());
       if (top != beam && !rock(top, wall)) return false;
       if (Math.abs(z) < 2) continue;
       for (int h = 0; h < (end ? 5 : 4); h++) {
@@ -168,7 +168,7 @@ public final class SpurRepair {
     }
     for (int z = -3; z <= 3; z++) {
       boolean end = Math.abs(z) == 3;
-      l.setBlock(p.offset(0, 5, z), MineEquipment.beam(false, end, post.defaultBlockState()), 2);
+      l.setBlock(p.offset(0, 5, z), MineEquipment.spurBeam(end, post.defaultBlockState()), 2);
       if (z == 0) continue;
       if (end && l.getBlockState(p.offset(0, -1, z)).isAir())
         l.setBlock(p.offset(0, -1, z), wall.defaultBlockState(), 2);
