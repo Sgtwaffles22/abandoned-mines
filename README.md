@@ -6,7 +6,7 @@ An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
+[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Clean source ZIP](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.3/abandoned-mines-1.3.3-source-clean.zip) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
 
 ## Compatibility
 
