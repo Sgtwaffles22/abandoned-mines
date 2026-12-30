@@ -622,6 +622,13 @@ public final class MineWorks {
     clip(-half, y - 1, 11 - width, half, y - 1, 9 + width, floor);
     station(half, roof);
     machineShop(half);
+    if (track.narrow()) {
+      // Both wagons line up at the initial parking spot and 18 blocks ahead.
+      for (int x : new int[] {-12, -6}) {
+        freightBay(x, true);
+        freightBay(x + 18, false);
+      }
+    }
     detail(4, 0, 5, SurveyBench.BLOCK.get());
     clip(-half + 2, y, -4, -half + 3, y, -4, CRAFTING_TABLE);
     clip(half - 2, y, -3, half - 2, y, -1, kind == Kind.COPPER ? BLAST_FURNACE : FURNACE);
@@ -632,6 +639,17 @@ public final class MineWorks {
     }
     for (var t : points)
       if (t.x + 3 >= x0 && t.x - 3 <= x1 && t.z + 3 >= z0 && t.z - 3 <= z1) prepare(t);
+    if (kind == Kind.COPPER && track.narrow()) {
+      // Preserve both straight paths. Each chunk owns only its local curve anchors.
+      var axis = s.turn(new net.minecraft.world.phys.Vec3(1, 0, 0));
+      for (int start : new int[] {-23, 15})
+        for (int lane : new int[] {8, 12}) {
+          var a = s.at(start, y, lane);
+          var b = s.at(start + 8, y, 20 - lane);
+          if (local(start, lane)) MineCurve.connect(world, a, b, axis, axis.reverse(), true);
+          if (local(start + 8, 20 - lane)) MineCurve.connect(world, b, a, axis.reverse(), axis, false);
+        }
+    }
   }
 
   private boolean clearOfTurnouts(int x) {
@@ -646,10 +664,9 @@ public final class MineWorks {
   }
 
   private void frame(int x, int z, int radius, Tunnel tunnel) {
-    // Only the short spur uses Create steel. Orientation is local to the mine.
     boolean alongX = tunnel == Tunnel.BRANCH;
     boolean spur = tunnel == Tunnel.SPUR;
-    var pole = spur ? MineEquipment.column(post.defaultBlockState()) : brick.defaultBlockState();
+    var pole = (spur ? POLISHED_BLACKSTONE_BRICKS : brick).defaultBlockState();
     for (int i = -radius; i <= radius; i++) {
       int a = alongX ? x + i : x, b = alongX ? z : z + i;
       if (!local(a, b)) continue;
@@ -658,7 +675,7 @@ public final class MineWorks {
         put(a, y - 1, b, wall);
         for (int h = 0; h < 5; h++) set(a, y + h, b, pole);
       }
-      set(a, y + 5, b, spur ? MineEquipment.spurBeam(end, post.defaultBlockState()) : pole);
+      set(a, y + 5, b, pole);
     }
   }
 
@@ -1564,12 +1581,44 @@ public final class MineWorks {
     if (state != null) detail(x, offset, z, state);
   }
 
+  // One air block between matching interfaces. Create handles the handshake,
+  // carriage inventory, backpressure and disconnect, with gravity driving the chutes.
+  private void freightBay(int x, boolean unload) {
+    int z = kind == Kind.COPPER ? 5 : 7;
+    int bin = unload ? 0 : 4;
+    equipment(x, 2, z, "portable_storage_interface", "facing", "south");
+    equipment(x, unload ? 1 : 3, z, "chute", "facing", "down");
+    equipment(x, bin, z, "item_vault", "axis", "x");
+    // Recess the output to the side so even the locomotive's outside
+    // ladders pass through the full five-block loading gauge.
+    equipment(unload ? x + 1 : x, bin, unload ? z : z + 1,
+        "andesite_funnel", "facing", unload ? "east" : "south",
+        "extracting", Boolean.toString(unload));
+    detail(x, 2, z + 1, AIR);
+    if (unload) {
+      equipment(x + 1, -1, z, "depot");
+      detail(x, 3, z, OCHRE_FROGLIGHT);
+    } else {
+      equipment(x, 0, z, "industrial_iron_block");
+      detail(x, 1, z, OCHRE_FROGLIGHT);
+    }
+    for (int i : new int[] {-1, 1})
+      detail(x + i, -1, z + 1, unload ? WAXED_OXIDIZED_CUT_COPPER : WAXED_CUT_COPPER);
+  }
+
   private void machineShop(int half) {
     if (!MineEquipment.AVAILABLE) return;
     boolean wet = kind == Kind.FLOOD, mill = kind == Kind.COPPER;
     String casing = wet ? "copper_casing" : mill ? "brass_casing" : "andesite_casing";
     for (int f : new int[] {-1, 1}) {
       int x = f * (half - 3);
+      if (track.narrow()) {
+        // Close the old decorative machine alcove behind the working freight gear.
+        clip(x - 1, y, 4, x + 1, y + 4, 4, wall);
+        for (int j = -1; j <= 1; j++) detail(x + j, 3, 4, mill
+            ? WAXED_CUT_COPPER : STRIPPED_SPRUCE_LOG);
+        continue;
+      }
       equipment(x, 0, 4, casing);
       equipment(x, 1, 4, wet ? "mechanical_pump" : "mechanical_drill", "facing", "south");
       equipment(x, 1, 3, "andesite_encased_shaft", "axis", "z");
@@ -1603,7 +1652,11 @@ public final class MineWorks {
             "true");
       equipment(0, 2, bank, "red_valve_handle", "facing", "up");
     } else {
-      for (int i : new int[] {-2, 2}) equipment(i, 1, bank, "metal_girder");
+      for (int i : new int[] {-2, 2}) {
+        equipment(i, 1, bank, "metal_girder");
+        equipment(i, 2, bank, "metal_girder");
+        equipment(i, 3, bank, "metal_girder", "x", "true", "bottom", "true");
+      }
       equipment(0, 1, bank, "large_cogwheel", "axis", "z");
       equipment(0, 1, bank + 1, "brass_encased_shaft", "axis", "z");
       for (int f : new int[] {-1, 1}) {
@@ -1709,11 +1762,11 @@ public final class MineWorks {
             0,
             goods,
             j == 0 ? BARREL : kind == Kind.COPPER ? WAXED_WEATHERED_COPPER : SPRUCE_PLANKS);
-        detail(xx + j, 0, 4, j == 0 ? CRAFTING_TABLE : BARREL);
+        if (!track.narrow()) detail(xx + j, 0, 4, j == 0 ? CRAFTING_TABLE : BARREL);
       }
       detail(xx, 1, goods, BARREL);
       detail(xx - 1, 1, goods, LANTERN);
-      detail(xx + 1, 1, 4, LANTERN);
+      if (!track.narrow()) detail(xx + 1, 1, 4, LANTERN);
       detail(xx, 2, goods, COBWEB);
       for (int z = -3; z <= 2; z++) {
         detail(f * (half - 1), 3, z, industrial ? WAXED_WEATHERED_CUT_COPPER : DARK_OAK_WOOD);
@@ -1867,12 +1920,12 @@ public final class MineWorks {
   }
 
   private void sign(int x, int h, String... lines) {
-    set(
-        x,
-        h,
-        4,
-        SPRUCE_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, Direction.SOUTH));
-    if (world.getBlockEntity(s.at(x, h, 4))
+    set(x, h, 4, SPRUCE_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, Direction.SOUTH));
+    signText(x, h, 4, lines);
+  }
+
+  private void signText(int x, int h, int z, String... lines) {
+    if (world.getBlockEntity(s.at(x, h, z))
         instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign) {
       var text =
           new net.minecraft.world.level.block.entity.SignText()

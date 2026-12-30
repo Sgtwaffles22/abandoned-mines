@@ -1,6 +1,6 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.3.4
+# Abandoned Mines 1.4.0-beta.2
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
@@ -10,11 +10,28 @@ An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-
 
 ## Compatibility
 
-Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.2).
+Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with The Long Descent 3.9.5.
 
-Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.3.4 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.4.0-beta.2 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
-## New in 1.3.4
+## Ore wagons and loading stations
+
+With **Create 6.0.10** and **Steam ’n’ Rails 1.8.2**, each new Pit Pony pulls two wagons. Each wagon has three item vault blocks and a portable storage interface on each side. In the tested pack each wagon holds 60 stacks. Create manages the cargo, transfer timing and save data.
+
+![Pit Pony and vault wagons](docs/freight-train.png)
+
+1. Go to a new bottom landing in Survival or Creative and let the Pit Pony assemble. Keep the near track clear. At Copper Crown use the line closest to the elevator.
+2. Find the two high vaults ahead of the engine. Feed the vaults through their intake funnels. Copper floor markers identify the loading bays.
+3. Drive 18 blocks toward the headlamp. Slow to a crawl **before** the wagon interfaces reach the platform. Stop with the two pairs facing one another. Wait for the interfaces to extend and the chutes to empty. If you overshoot, back away and approach slowly.
+4. Return to the original parking spot at the turquoise markers. The interfaces feed the lower vaults. Collect from the depots or connect your own item transport. A full destination stops the flow.
+
+![Create loading bays](docs/freight-load.png)
+
+To add a stop, place platform interfaces six blocks apart along a straight line, three blocks sideways from the track center and two above rail level. Face them toward the wagons and leave the intervening block clear. Put a chute and vault above each interface to load, or below to unload.
+
+Existing trains and stations keep their old parts. The old ore station remains registered for existing saves. Newly generated mines use Create equipment and the old station recipe has been retired. Without both rail mods, mines use vanilla rails and skip the freight equipment.
+
+## Changes in 1.3.4
 
 Extend either end of the railway from the original survey bench. Drag the map in any direction at 1× or while zoomed in. The map follows each paid extension and the bench remembers its rail ends between visits.
 
@@ -22,11 +39,11 @@ In newly generated mines, a vanilla mineshaft corridor crossing the middle of th
 
 ## Mine features
 
-- Zoom and pan the [Mine Survey Bench map](#mine-survey-bench). Fungal terrain is diggable. If a route is blocked, check the marked location.
+- Zoom and pan the [Mine Survey Bench map](#mine-survey-bench). Check the preview for glass roofs, bridges and blocks that will be replaced.
 - Ride the elevator from the spot where you boarded. When the gate opens, walk out or choose the next floor.
 - Newly assembled [Pit Pony locomotives](#pit-pony-controls) have two narrow-gauge bogeys under the control stands, exterior brass ladders and three seats.
 
-Main tunnels and connecting branches use deepslate bricks at Pine Hollow, polished blackstone bricks at Copper Crown and mossy stone bricks at The Drowned Works. Only short spurs use Create girder frames. Without Create, spurs keep their original wood or brick supports. Previously generated chunks keep their existing frames.
+Main tunnels and connecting branches use deepslate bricks at Pine Hollow, polished blackstone bricks at Copper Crown and mossy stone bricks at The Drowned Works. All new spurs use polished blackstone brick frames, including the ones built at the workbench. Previously generated chunks keep their existing frames.
 
 ![Copper Crown surface cage with the call button to the right](docs/landing.png)
 
@@ -74,14 +91,25 @@ New main lines reach 48 blocks each way from the bottom station. Each side keeps
 Look beside the bottom landing for the copper-trimmed table with a map on top. You can also craft one. Across the top row place paper, a compass and paper. Across the middle place an iron ingot, a crafting table and an iron ingot. Put one copper ingot in the bottom center.
 
 1. Right-click the bench. The north-up map shows a 177 × 177 window at bench height. Gold lines are rails, outlined squares are rail ends and blue marks the bench. Drag with the left mouse button, or pan 16 blocks at a time with WASD or the arrow keys. Scroll to zoom from 1× to 8× around the pointer. Right-click the map or press **Home** to return to the bench. Panning reads loaded terrain only.
-2. Click an end or cycle with the arrows. Pick a destination dot or use the direction and distance buttons. Single lines can run straight for 8, 16, 24 or 32 blocks. A left or right bend runs 8 blocks forward before turning and costs at least 16 blocks. Both tracks of a twin line extend straight together.
-3. The panel shows inventory counts and the price. Each 8 blocks of **one track** costs **2 iron ingots, 4 planks and 8 rails**. Mix any planks. Use regular rails with vanilla tracks or the matching narrow-gauge track with Create and Steam ’n’ Rails. Keep materials in your main inventory or hotbar. Creative building is free.
-4. If the route enters dark, unloaded terrain, click **Survey route**. The server temporarily loads the selected route for inspection. Surveying is free. If the route is clear, check the preview and click **Build shaft** to confirm. Construction excavates the route immediately, including stone, ore, mycelium, mushrooms and other natural cave growth, without returning drops. It installs a track bed, lights and rails. Main lines use brick frames. Extending a spur with steel frames continues the girders. A red marker identifies the first obstruction. The panel identifies the obstruction or prompts you to survey unloaded terrain. Fluids, machinery, containers, other tracks and protected blocks can prevent construction. Avoid routes through player builds made of natural rock. The server rechecks the route and payment before building.
-5. After construction the map centers on the new rail end. Continue building from the same bench. Click **Ends** or press **End** to cycle through the most recent ends extended by this bench. The server saves up to 64 endpoints per bench location, shared by players. Previously built lines become bookmarked when you extend them with this version. A rail end needs three straight, supported track blocks.
+2. Choose an end on the map or cycle with the arrows. Pick **Ahead** and 8, 16, 24 or 32 blocks. Use **Up** and **Down** to set a height change of up to one block per eight blocks of run. **Flat** resets the grade. The readout shows the destination Y. Both lines of a twin track rise and fall together.
+3. Use **Left** or **Right** for a level 90° bend of at least 16 blocks on single or twin track. Use **Spur left** or **Spur right** to keep the main line going for 16 blocks and branch off halfway along it. The distance buttons set the single spur length. Both ends are saved. Narrow gauge gets curves from both directions. Vanilla gets a lever at the junction.
+4. On twin narrow gauge, **X** builds a level 16-block scissors crossover with both straight paths intact. New Copper Crown stations have one on each approach. Steer into a crossover to change lines.
+5. Each eight blocks of one track costs **2 iron ingots, 4 planks and 8 rails**. The preview counts the main line and spur together. A crossover costs 8 iron, 16 planks and 48 narrow tracks including the diagonals. Creative is free.
+6. Click **Survey route** if the route needs to load. Check the map and price before clicking **Build shaft**. The map follows the new end at the same zoom and keeps your last order selected. Click Build again to repeat. **Ends** or the End key cycles through up to 64 saved ends per bench, including those at other elevations.
+
+**Building can destroy player builds, inventories, machinery, existing tracks and bedrock.** A gold marker warns of the first unusual block in the cut. Keep people and trains clear. The server checks permissions, world boundaries, occupied placements, materials and live rail ends before construction.
+
+Wet sections automatically receive glass roofs with glowstone along the center and seals at exposed water faces. Three or more open blocks below the bed trigger masonry arches and crossbeams. Paired piers reach solid ground up to 128 blocks below track level. Deeper spans use the arch alone. These features are included in the displayed cost.
+
+![Workbench spur preview](docs/survey-map.png)
 
 The map can pan 192 blocks beyond the bounds of the bench and its saved ends in each direction. That area grows as you build. A survey only holds one route for a short time. If it unloads, survey it again before building.
 
-![A second 32-block order from the same bench at 1× zoom](docs/survey-map.png)
+![Twin line crossover](docs/crossover.png)
+
+![A flooded spur with a glass roof](docs/WetSpur.png)
+
+![Blackstone bridge test](docs/Bridge.png)
 
 ## Existing worlds
 
@@ -103,4 +131,7 @@ Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.3.4.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/abandoned-mines-1.21.1-1.4.0-beta.2.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+
+
+The standalone regression check in `tools/RouteTest.java` uses the built mod and mapped server libraries on the Java classpath. Compile it with `javac --release 21 -proc:none -cp "$CP" -d build/tests tools/RouteTest.java` and run `java -cp "build/tests:$CP" descentmines.RouteTest`. Put the patched server JAR first in `CP`. The test covers the route options, twin end geometry, spur costs, bookmarks, packet masks and saved elevations.

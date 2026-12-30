@@ -25,9 +25,10 @@ final class TunnelPlan {
   private static final int FLAGS =
       Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
   private final Route route;
+  final TrackStructures structures;
 
   // The Long Descent uses these as cave floors, seams and vegetation. Keep the
-  // list explicit so ordinary building blocks and machinery still stop a cut.
+  // list for the terrain colors and replacement warning. It never vetoes a cut.
   private static final Set<Block> CAVE_MATERIALS =
       Set.of(
           GRAVEL, DIRT, CLAY, CALCITE, DRIPSTONE_BLOCK, POINTED_DRIPSTONE, SMOOTH_BASALT,
@@ -46,78 +47,120 @@ final class TunnelPlan {
     return s.is(COBBLED_DEEPSLATE) || s.is(DEEPSLATE_BRICKS) || s.is(MOSSY_STONE_BRICKS);
   }
 
-  // Carry a spur's steel frames around bends and through later orders.
-  private static boolean steelSpur(ServerLevel l, SurveyMenu.Tip tip) {
-    if (tip.twin() || !MineEquipment.AVAILABLE) return false;
-    var girder = MineEquipment.part("metal_girder");
-    if (girder == null) return false;
+  // Inherit the last support across grades and bends, including legacy steel spurs.
+  private static Block support(ServerLevel l, SurveyMenu.Tip tip) {
     for (int i = 0; i < 8; i++) {
       var p = tip.pos().relative(tip.direction(), -i).above(5);
       if (!SurveyMenu.loaded(l, p)) break;
-      if (l.getBlockState(p).is(girder.getBlock())) return true;
+      for (int dy = -1; dy <= 2; dy++) {
+        var state = l.getBlockState(p.above(dy));
+        if (state.is(POLISHED_BLACKSTONE_BRICKS) || MineEquipment.isGirder(state))
+          return POLISHED_BLACKSTONE_BRICKS;
+        if (state.is(DEEPSLATE_BRICKS) || state.is(MOSSY_STONE_BRICKS)) return state.getBlock();
+      }
     }
-    return false;
+    var site = MineWorks.at(l, tip.pos());
+    return site == null ? DEEPSLATE_BRICKS : MineWorks.supportBrick(site.kind());
   }
 
-  private TunnelPlan(ServerLevel l, Route r) {
+  TunnelPlan(ServerLevel l, Route r) {
+    structures = new TrackStructures(l, blocks);
     route = r;
     var tip = r.tip();
     Direction forward = tip.direction();
     int radius = tip.twin() ? 4 : 2;
-    var site = MineWorks.at(l, tip.pos());
-    Block brick =
-        site != null && site.bottom() == tip.pos().getY()
-            ? MineWorks.supportBrick(site.kind())
-            : DEEPSLATE_BRICKS;
-    boolean steel = steelSpur(l, tip);
+    Block brick = support(l, tip);
     var track = MineTrack.get();
     Map<BlockPos, BlockState> rails = new LinkedHashMap<>();
     for (int i = 1; i <= r.length(); i++) {
-      Direction d = i <= 8 ? forward : r.exit();
+      Direction d = r.heading(i);
       var side = d.getClockWise();
-      var center = r.at(i).relative(side, tip.twin() ? 2 : 0);
-      boolean frame = i % 8 == 4;
+      boolean span = track.narrow() && r.rise() != 0 && i > 1 && i < r.rampEnd();
+      var bed = span ? tip.pos().relative(forward, i).above(r.bedHeight(i)) : r.at(i);
+      var center = bed.relative(side, tip.twin() ? 2 : 0);
+      boolean pitched = span || r.rise() != 0 && !track.narrow()
+          && (r.height(i + 1) > r.height(i) || r.height(i - 1) > r.height(i));
+      int roof = pitched ? 6 : 5;
+      structures.add(center, side, radius, roof, brick, i);
+      // Keep all uprights outside the swept path of the two concentric arcs.
+      boolean frame = r.turns() && tip.twin() ? i == 1 || i % 8 == 6 && i >= 14 : i % 8 == 4;
       for (int j = -radius; j <= radius; j++) {
         var p = center.relative(side, j);
-        lane(p, brick, frame);
+        lane(p, brick, frame, roof);
       }
       if (frame) {
         for (int dx : new int[] {-radius - 1, radius + 1}) {
           var foot = center.relative(side, dx);
           blocks.put(foot.below(), brick.defaultBlockState());
-          var post =
-              steel ? MineEquipment.column(brick.defaultBlockState()) : brick.defaultBlockState();
-          for (int h = 0; h <= 5; h++) blocks.put(foot.above(h), post);
-        }
-        if (steel) {
-          String axis = side.getAxis().getName();
-          var beam = MineEquipment.part("metal_girder", axis, "true");
-          var end = MineEquipment.part("metal_girder", axis, "true", "bottom", "true");
-          for (int j = -radius - 1; j <= radius + 1; j++)
-            blocks.put(center.relative(side, j).above(5), Math.abs(j) > radius ? end : beam);
+          var post = brick.defaultBlockState();
+          for (int h = 0; h <= roof; h++) blocks.put(foot.above(h), post);
         }
         blocks.put(
-            center.above(4), LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+            center.above(roof - 1), LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
       }
-      if (r.turns() && i == 8) {
-        // Clear the outer corner and the inside of the Create curve.
-        for (int a = -2; a <= 2; a++)
-          for (int b = -2; b <= 2; b++) lane(center.offset(a, 0, b), brick, false);
+      if (r.turns() && i == r.pivot()) {
+        for (int delta = 1; delta <= radius; delta++)
+          structures.add(center.relative(forward, delta), side, radius, 5, brick, i + delta);
+        for (int a = -radius; a <= radius; a++)
+          for (int b = -radius; b <= radius; b++)
+            lane(center.offset(a, 0, b), brick, false, 5);
       }
-      if (track.narrow() && r.turns() && Math.abs(i - 8) < 3) continue;
-      var state = d.getAxis() == Direction.Axis.X ? track.east() : track.south();
-      if (r.turns() && i == 8)
-        state = state.setValue(RailBlock.SHAPE, bend(forward.getOpposite(), r.exit()));
-      rails.put(r.at(i), state);
-      if (tip.twin()) rails.put(r.at(i).relative(side, 4), state);
     }
+    for (int off = 0; off <= (tip.twin() ? 4 : 0); off += 4) {
+      for (int i = 1; i <= r.laneLength(off); i++) {
+        if (track.narrow() && (r.turns() || r.rise() != 0)
+            && i > r.anchorIn() && i < r.anchorOut(off)) continue;
+        Direction d = r.turns() && i > r.corner(off) ? r.exit() : forward;
+        var state = d.getAxis() == Direction.Axis.X ? track.east() : track.south();
+        if (r.turns() && i == r.corner(off))
+          state = state.setValue(RailBlock.SHAPE, bend(forward.getOpposite(), r.exit()));
+        if (!track.narrow() && r.rise() != 0
+            && (r.height(i + 1) > r.height(i) || r.height(i - 1) > r.height(i))) {
+          var uphill = r.height(i + 1) > r.height(i) ? d : d.getOpposite();
+          state = state.setValue(RailBlock.SHAPE, switch (uphill) {
+            case EAST -> RailShape.ASCENDING_EAST;
+            case WEST -> RailShape.ASCENDING_WEST;
+            case NORTH -> RailShape.ASCENDING_NORTH;
+            case SOUTH -> RailShape.ASCENDING_SOUTH;
+            default -> throw new IllegalArgumentException("Vertical track");
+          });
+        }
+        rails.put(r.rail(i, off), state);
+      }
+    }
+    if (r.spur() != 0) {
+      var side = r.branchDirection();
+      var branchRail = side.getAxis() == Direction.Axis.X ? track.east() : track.south();
+      for (int i = 1; i <= Math.abs(r.spur()); i++) {
+        var center = r.branch(i);
+        boolean frame = i % 8 == 4;
+        structures.add(center, forward, 2, 5, POLISHED_BLACKSTONE_BRICKS, i);
+        for (int j = -2; j <= 2; j++)
+          lane(center.relative(forward, j), POLISHED_BLACKSTONE_BRICKS, frame, 5);
+        if (frame) {
+          for (int j : new int[] {-3, 3})
+            for (int h = -1; h <= 5; h++)
+              blocks.put(center.relative(forward, j).above(h), POLISHED_BLACKSTONE_BRICKS.defaultBlockState());
+          blocks.put(center.above(4), LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+        }
+        if (!track.narrow() || i >= 3) rails.put(center, branchRail);
+      }
+      if (!track.narrow()) {
+        var lever = LEVER.defaultBlockState()
+            .setValue(LeverBlock.FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+            .setValue(LeverBlock.FACING, side);
+        blocks.put(r.branch(-1), lever);
+        rails.put(r.branch(0), branchRail.setValue(RailBlock.SHAPE, bend(forward.getOpposite(), side)));
+      }
+    }
+    structures.finish();
     blocks.putAll(rails);
   }
 
-  private void lane(BlockPos p, Block brick, boolean frame) {
+  private void lane(BlockPos p, Block brick, boolean frame, int roof) {
     blocks.put(p.below(), POLISHED_DEEPSLATE.defaultBlockState());
-    for (int h = 0; h <= 4; h++) blocks.put(p.above(h), AIR.defaultBlockState());
-    blocks.put(p.above(5), (frame ? brick : DEEPSLATE).defaultBlockState());
+    for (int h = 0; h < roof; h++) blocks.put(p.above(h), AIR.defaultBlockState());
+    blocks.put(p.above(roof), (frame ? brick : DEEPSLATE).defaultBlockState());
   }
 
   private static RailShape bend(Direction a, Direction b) {
@@ -127,11 +170,12 @@ final class TunnelPlan {
     return south ? RailShape.SOUTH_WEST : RailShape.NORTH_WEST;
   }
 
-  static Problem preview(ServerLevel l, Route route) {
-    return new TunnelPlan(l, route).check(l, null);
+  Problem preview(ServerLevel l) {
+    return check(l, null);
   }
 
   private Problem check(ServerLevel l, ServerPlayer player) {
+    Problem warning = null;
     var tip = route.tip();
     for (var e : blocks.entrySet()) {
       var at = e.getKey();
@@ -142,7 +186,7 @@ final class TunnelPlan {
         return new Problem(Reason.PROTECTED, at);
       var old = l.getBlockState(at);
       if (old == e.getValue()) continue;
-      // Only the first cut can remove a generated masonry end wall.
+      // Keep the first matching plank floor and ignore ordinary end caps in the warning.
       boolean first =
           at.get(tip.direction().getAxis())
               == tip.pos().relative(tip.direction()).get(tip.direction().getAxis());
@@ -150,11 +194,11 @@ final class TunnelPlan {
         e.setValue(old);
         continue;
       }
-      if (old.hasBlockEntity()
+      if (player == null && warning == null && (old.hasBlockEntity()
           || !old.getFluidState().isEmpty()
           || old.getDestroySpeed(l, at) < 0
-          || !(old.isAir() || rock(old) || first && cap(old)))
-        return new Problem(Reason.BLOCK, at, old.getBlock());
+          || !(old.isAir() || rock(old) || first && cap(old))))
+        warning = new Problem(Reason.BLOCK, at, old.getBlock());
       if (player != null) {
         if (!old.isAir()
             && NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(l, at, old, player)).isCanceled())
@@ -167,7 +211,7 @@ final class TunnelPlan {
                 .isEmpty()) return new Problem(Reason.OCCUPIED, at);
       }
     }
-    return null;
+    return warning;
   }
 
   static String build(ServerPlayer p, Route r) {
@@ -201,17 +245,28 @@ final class TunnelPlan {
         l.markAndNotifyBlock(at, l.getChunkAt(at), snapshot.getState(), state, FLAGS, 512);
       }
       if (MineTrack.get().narrow()) {
-        if (r.turns()) {
-          var a = r.at(5);
-          var b = r.at(11);
-          var enter = Vec3.atLowerCornerOf(r.tip().direction().getNormal());
-          var exit = Vec3.atLowerCornerOf(r.exit().getOpposite().getNormal());
-          MineCurve.connect(l, a, b, enter, exit, true);
-          MineCurve.connect(l, b, a, exit, enter, false);
+        if (r.spur() != 0) {
+          var head = r.branch(3);
+          var back = Vec3.atLowerCornerOf(r.branchDirection().getOpposite().getNormal());
+          for (int sign : new int[] {-1, 1}) {
+            var at = r.branch(0).relative(r.exit(), sign * 3);
+            var tangent = Vec3.atLowerCornerOf(r.exit().getNormal()).scale(-sign);
+            MineCurve.connect(l, at, head, tangent, back, true);
+            MineCurve.connect(l, head, at, back, tangent, false);
+          }
         }
         for (int off : new int[] {0, 4}) {
           if (off != 0 && !r.tip().twin()) break;
-          var start = r.tip().pos().relative(r.tip().direction().getClockWise(), off);
+          var side = r.tip().direction().getClockWise();
+          if (r.crossover() || r.rise() != 0 || r.turns()) {
+            var a = r.rail(r.crossover() ? 4 : r.anchorIn(), off);
+            var b = r.crossover() ? r.rail(12, 4 - off) : r.rail(r.anchorOut(off), off);
+            var enter = Vec3.atLowerCornerOf(r.tip().direction().getNormal());
+            var exit = Vec3.atLowerCornerOf(r.exit().getOpposite().getNormal());
+            MineCurve.connect(l, a, b, enter, exit, true);
+            MineCurve.connect(l, b, a, exit, enter, false);
+          }
+          var start = r.tip().pos().relative(side, off);
           l.scheduleTick(start, MineTrack.get().east().getBlock(), 2);
         }
       }

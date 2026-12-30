@@ -24,9 +24,13 @@ final class SurveyLog extends SavedData {
   void built(BlockPos bench, SurveyMenu.Route r) {
     var history = ends.computeIfAbsent(bench, k -> new LinkedHashMap<>());
     history.remove(r.tip().pos());
+    if (r.spur() != 0) {
+      var branch = r.branch(Math.abs(r.spur()));
+      history.putLast(branch, new SurveyMenu.Tip(branch, r.branchDirection(), false, 0));
+    }
     var end = r.at(r.length());
     history.putLast(end, new SurveyMenu.Tip(end, r.exit(), r.tip().twin(), 0));
-    if (history.size() > 64) history.pollFirstEntry();
+    while (history.size() > 64) history.pollFirstEntry();
     setDirty();
   }
 
@@ -57,7 +61,7 @@ final class SurveyLog extends SavedData {
       var bench = BlockPos.of(entry.getLong("Bench"));
       var end = BlockPos.of(entry.getLong("End"));
       var dir = Direction.byName(entry.getString("Facing"));
-      if (dir == null || !dir.getAxis().isHorizontal() || end.getY() != bench.getY()) continue;
+      if (dir == null || !dir.getAxis().isHorizontal()) continue;
       log.ends
           .computeIfAbsent(bench, k -> new LinkedHashMap<>())
           .put(end, new SurveyMenu.Tip(end, dir, entry.getBoolean("Twin"), 0));

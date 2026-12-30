@@ -45,6 +45,8 @@ public final class MineGuard {
     if (!floor.is(Blocks.POLISHED_DEEPSLATE) && !floor.is(BlockTags.PLANKS)) return false;
     var roof = chunk.getBlockState(pos.above(5));
     if (roof.is(Blocks.DEEPSLATE)) return true;
+    if (floor.is(Blocks.POLISHED_DEEPSLATE) && (roof.is(Blocks.GLASS) || roof.is(Blocks.GLOWSTONE)))
+      return true;
     if (!floor.is(Blocks.POLISHED_DEEPSLATE)) return false;
     return roof.is(Blocks.DEEPSLATE_BRICKS)
         || roof.is(Blocks.POLISHED_BLACKSTONE_BRICKS)

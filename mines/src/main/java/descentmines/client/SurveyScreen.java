@@ -30,7 +30,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   private final List<Key> keys = new ArrayList<>();
   private int selected = 0, option = 0;
   private boolean sent, waiting, loading;
-  private int revision;
+  private int revision, layer;
   private BlockPos keep;
   private int delay, emptyTicks;
   private Key build;
@@ -45,8 +45,8 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   }
 
   private void bounds() {
-    var low = menu.constrain(Integer.MIN_VALUE, Integer.MIN_VALUE).subtract(menu.bench);
-    var high = menu.constrain(Integer.MAX_VALUE, Integer.MAX_VALUE).subtract(menu.bench);
+    var low = menu.constrain(Integer.MIN_VALUE, layer, Integer.MIN_VALUE).subtract(menu.bench);
+    var high = menu.constrain(Integer.MAX_VALUE, layer, Integer.MAX_VALUE).subtract(menu.bench);
     view.bounds(low.getX(), high.getX(), low.getZ(), high.getZ());
   }
 
@@ -65,12 +65,13 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   }
 
   private void focus(BlockPos at) {
+    layer = at.getY();
     view.center(R + at.getX() - menu.bench.getX(), R + at.getZ() - menu.bench.getZ());
     delay = 0;
   }
 
   private BlockPos camera() {
-    return menu.bench.offset(view.column(R) - R, 0, view.row(R) - R);
+    return menu.bench.offset(view.column(R) - R, layer - menu.bench.getY(), view.row(R) - R);
   }
 
   private byte cell(int col, int row) {
@@ -82,7 +83,8 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   private boolean needsPage() {
     int x = menu.center.getX() - menu.bench.getX();
     int z = menu.center.getZ() - menu.bench.getZ();
-    return view.column(0) < x
+    return menu.center.getY() != layer
+        || view.column(0) < x
         || view.row(0) < z
         || view.column(SIZE - 1) >= x + SIZE
         || view.row(SIZE - 1) >= z + SIZE;
@@ -91,24 +93,35 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   private void request(int action) {
     if (waiting || sent) return;
     var c = camera();
-    if (action < 120) {
+    if (action < BUILD) {
       waiting = true;
       loading = action >= 0;
-      keep = menu.tips.isEmpty() ? null : tip().pos();
-    } else sent = true;
+      keep = menu.tips.isEmpty() || layer != menu.center.getY() ? null : tip().pos();
+    } else {
+      sent = true;
+      keep = tip().pos();
+    }
     net.neoforged.neoforge.network.PacketDistributor.sendToServer(
-        new SurveyPackets.Request(menu.containerId, menu.revision, c.getX(), c.getZ(), action));
+        new SurveyPackets.Request(menu.containerId, menu.revision, c.getX(), c.getY(), c.getZ(), action));
   }
 
   private void sync() {
     if (revision == menu.revision) return;
     revision = menu.revision;
-    if (!waiting) keep = null;
+    if (sent) {
+      // A successful construction page follows the new end, including its new layer.
+      bounds();
+      if (!menu.saved.isEmpty() && menu.saved.getLast().pos().equals(menu.center))
+        keep = menu.center;
+      focus(keep);
+      sent = false;
+    } else if (!waiting) keep = null;
     boolean preserve = keep != null;
     int old = option;
     if (keep != null && (!view.inside(x(keep) - MAP_X, z(keep) - MAP_Y))) keep = null;
     choose(keep == null ? camera() : keep);
-    if (preserve && !menu.tips.isEmpty() && tip().pos().equals(keep) && (!tip().twin() || old < 4))
+    if (preserve && !menu.tips.isEmpty() && tip().pos().equals(keep)
+        && (old != CROSSOVER || tip().twin() && MineTrack.get().narrow()))
       option = old;
     waiting = loading = false;
     bounds();
@@ -137,7 +150,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       case 262, 68 -> view.pan(16, 0);
       case 265, 87 -> view.pan(0, -16);
       case 264, 83 -> view.pan(0, 16);
-      case 268 -> view.reset();
+      case 268 -> home();
       case 269 -> {
         if (menu.saved.isEmpty()) focus(menu.bench);
         else {
@@ -157,6 +170,11 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     }
     delay = 2;
     return true;
+  }
+
+  private void home() {
+    layer = menu.bench.getY();
+    view.reset();
   }
 
   private Tip tip() {
@@ -188,19 +206,32 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   }
 
   private int turn() {
-    return option < 4 ? 0 : option < 7 ? 1 : 2;
+    if (option >= SPUR_LEFT) return option < SPUR_RIGHT ? 4 : 5;
+    if (option == CROSSOVER) return 3;
+    return option < 4 || option >= FLAT ? 0 : option < 7 ? 1 : 2;
   }
 
   private int length() {
-    return route().length() / 8;
+    return (route().spur() == 0 ? route().length() : Math.abs(route().spur())) / 8;
   }
 
   private int code(int turn, int n) {
-    return turn == 0 ? n - 1 : turn == 1 ? n + 2 : n + 5;
+    if (turn >= 4) return (turn == 4 ? SPUR_LEFT : SPUR_RIGHT) + n - 1;
+    return turn == 0 ? straight(n, Math.clamp(route().rise(), -n, n)) : turn == 1 ? n + 2 : n + 5;
   }
 
   private void turn(int t) {
-    option = code(t, t == 0 ? length() : Math.max(2, length()));
+    option = code(t, t == 0 || t >= 4 ? length() : Math.max(2, length()));
+  }
+
+  private void grade(int delta) {
+    option = straight(length(), delta == 0 ? 0 : route().rise() + delta);
+  }
+
+  // Several grades project to the same dot. Keep the selected height when
+  // clicking a different distance, just as the distance buttons do.
+  private int projected(int flat) {
+    return flat < 4 ? code(0, flat + 1) : flat;
   }
 
   private boolean allowed() {
@@ -221,29 +252,47 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     super.init();
     keys.clear();
     if (menu.tips.isEmpty()) return;
-    key(193, 26, 18, "<", () -> cycle(selected - 1), () -> menu.tips.size() > 1, () -> false);
-    key(286, 26, 18, ">", () -> cycle(selected + 1), () -> menu.tips.size() > 1, () -> false);
-    key(193, 64, 33, "Left", () -> turn(1), () -> !tip().twin(), () -> turn() == 1);
-    key(228, 64, 41, "Ahead", () -> turn(0), () -> true, () -> turn() == 0);
-    key(271, 64, 33, "Right", () -> turn(2), () -> !tip().twin(), () -> turn() == 2);
+    key(193, 18, 18, "<", () -> cycle(selected - 1), () -> menu.tips.size() > 1, () -> false);
+    key(286, 18, 18, ">", () -> cycle(selected + 1), () -> menu.tips.size() > 1, () -> false);
+    key(193, 37, 54, "Spur left", () -> turn(4), () -> true, () -> turn() == 4);
+    key(249, 37, 55, "Spur right", () -> turn(5), () -> true, () -> turn() == 5);
+    for (var button : keys.subList(keys.size() - 2, keys.size()))
+      button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+          Component.literal("Extend the main line 16 blocks and add a level side track of the selected length. Both ends are saved.")));
+    key(193, 56, 26, "Left", () -> turn(1), () -> true, () -> turn() == 1);
+    key(221, 56, 34, "Ahead", () -> turn(0), () -> true, () -> turn() == 0);
+    key(257, 56, 30, "Right", () -> turn(2), () -> true, () -> turn() == 2);
+    key(289, 56, 15, "X", () -> option = CROSSOVER,
+        () -> tip().twin() && MineTrack.get().narrow(), () -> option == CROSSOVER);
+    keys.getLast().setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+        Component.literal("Double crossover · 16 blocks of level twin narrow gauge. Switch tracks in either direction.")));
     for (int i = 1; i <= 4; i++) {
       int n = i;
       key(
           193 + (n - 1) * 28,
-          95,
+          76,
           26,
           String.valueOf(n * 8),
           () -> option = code(turn(), n),
-          () -> turn() == 0 || n > 1,
+          () -> turn() >= 4 || turn() == 0 || turn() != 3 && n > 1,
           () -> length() == n);
     }
+    key(193, 96, 36, "Down", () -> grade(-1),
+        () -> turn() == 0 && route().rise() > -length(), () -> route().rise() < 0);
+    key(231, 96, 36, "Flat", () -> grade(0),
+        () -> turn() == 0, () -> route().rise() == 0);
+    key(269, 96, 35, "Up", () -> grade(1),
+        () -> turn() == 0 && route().rise() < length(), () -> route().rise() > 0);
+    for (var button : keys.subList(keys.size() - 3, keys.size()))
+      button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+          Component.literal("Straight track can rise or fall one block per 8 blocks. Choose a longer run for more height. Bends stay level.")));
     key(
         193,
-        185,
+        191,
         111,
         "Build shaft",
         () -> {
-          if (allowed()) request(selected * OPTIONS + option + (unsurveyed() ? 0 : 120));
+          if (allowed()) request(selected * OPTIONS + option + (unsurveyed() ? 0 : BUILD));
         },
         this::allowed,
         this::allowed);
@@ -251,8 +300,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     build.setTooltip(
         net.minecraft.client.gui.components.Tooltip.create(
             Component.literal(
-                "Survey checks terrain for free. Build spends materials and removes terrain and"
-                    + " ore.")));
+                "Survey is free. Building spends materials and clears everything in the cut, including containers, machines and bedrock.")));
   }
 
   private void key(
@@ -286,10 +334,10 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     @Override
     public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
       int x = getX(), y = getY(), w = getWidth();
-      boolean on = active && chosen.getAsBoolean(), over = active && isHoveredOrFocused();
+      boolean on = chosen.getAsBoolean(), over = active && isHoveredOrFocused();
       g.fill(x, y, x + w, y + 18, over ? GOLD : on ? MINT : active ? 0xff587073 : 0xff344043);
       g.fill(x + 1, y + 1, x + w - 1, y + 17, over ? 0xff6f472c : on ? 0xff1e5548 : 0xff243338);
-      g.drawCenteredString(font, getMessage(), x + w / 2, y + 5, active ? TEXT : 0xff78868a);
+      g.drawCenteredString(font, getMessage(), x + w / 2, y + 5, active || on ? TEXT : 0xff78868a);
     }
   }
 
@@ -353,7 +401,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
         return true;
       }
       if (button == 1) {
-        view.reset();
+        home();
         if (!waiting) request(-1);
         return true;
       }
@@ -388,14 +436,14 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       return true;
     }
     int best = 30;
-    for (int k = 0; k < (tip().twin() ? 4 : OPTIONS); k++) {
-      var r = tip().route(k);
+    for (int k = 0; k < FLAT; k++) {
+      var r = tip().route(projected(k));
       var p = r.at(r.length());
       if (!view.inside(x(p) - MAP_X, z(p) - MAP_Y)) continue;
       int dx = x(p) - x, dz = z(p) - y;
       if (dx * dx + dz * dz < best) {
         best = dx * dx + dz * dz;
-        option = k;
+        option = projected(k);
       }
     }
     return true;
@@ -443,16 +491,24 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     if (!menu.tips.isEmpty()) {
       var r = route();
       int ink = tip().allowed(option) ? MINT : BAD;
-      for (int i = 1; i <= r.length(); i++) {
-        dot(g, r.at(i), Math.max(1, view.zoom() / 2), ink);
-        if (tip().twin())
-          dot(g, r.at(i).relative(r.exit().getClockWise(), 4), Math.max(1, view.zoom() / 2), ink);
-      }
-      for (int i = 0; i < (tip().twin() ? 4 : OPTIONS); i++) {
-        var choice = tip().route(i);
+      for (int lane = 0; lane <= (tip().twin() ? 4 : 0); lane += 4)
+        for (int i = 1; i <= r.laneLength(lane); i++)
+          dot(g, r.rail(i, lane), Math.max(1, view.zoom() / 2), ink);
+      for (int i = 1; i <= Math.abs(r.spur()); i++)
+        dot(g, r.branch(i), Math.max(1, view.zoom() / 2), ink);
+      if (r.spur() != 0) dot(g, r.branch(Math.abs(r.spur())), 3, GOLD);
+      if (r.crossover())
+        for (int i = 0; i <= 8; i++) {
+          int offset = Math.round(i / 2f);
+          dot(g, r.rail(4 + i, offset), Math.max(1, view.zoom() / 2), GOLD);
+          dot(g, r.rail(4 + i, 4 - offset), Math.max(1, view.zoom() / 2), GOLD);
+        }
+      for (int i = 0; i < FLAT; i++) {
+        int offer = projected(i);
+        var choice = tip().route(offer);
         var dest = choice.at(choice.length());
-        dot(g, dest, i == option ? 3 : 1, tip().allowed(i) ? MINT : BAD);
-        if (i == option) dot(g, dest, 1, 0xff152325);
+        dot(g, dest, offer == option ? 3 : 1, tip().allowed(offer) ? MINT : BAD);
+        if (offer == option) dot(g, dest, 1, 0xff152325);
       }
     }
     int over = nearby(mx, my);
@@ -466,11 +522,20 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     dot(g, menu.bench, 2, 0xff77cfff);
     var problem = problem();
     if (problem != null) {
-      dot(g, problem.pos(), 3, BAD);
+      dot(g, problem.pos(), 3, problem.reason() == Reason.BLOCK ? GOLD : BAD);
       dot(g, problem.pos(), 2, 0xff371f21);
       dot(g, problem.pos(), 1, TEXT);
     }
     center(g, "N", 97, 30, TEXT);
+    if (!menu.tips.isEmpty()) {
+      boolean glass = (tip().glass() & (1L << option)) != 0;
+      boolean bridge = (tip().bridge() & (1L << option)) != 0;
+      if (glass || bridge) {
+        String works = glass && bridge ? "Glass roof + bridge" : glass ? "Glass roof" : "Bridge";
+        g.fill(11, 188, 18 + font.width(works), 201, 0xee10202a);
+        text(g, works, 14, 191, MINT);
+      }
+    }
 
     int x = view.column(mx - MAP_X), z = view.row(my - MAP_Y);
     if (overSaved(mx + leftPos, my + topPos)) {
@@ -486,9 +551,10 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       String details =
           switch (problem.reason()) {
             case UNLOADED -> "Survey before building";
+            case BLOCK -> "Replaces " + problem.pos().toShortString();
             default -> "Check " + problem.pos().toShortString();
           };
-      text(g, details, 10, 210, BAD);
+      text(g, details, 10, 210, problem.reason() == Reason.BLOCK ? GOLD : BAD);
     } else if (view.inside(mx - MAP_X, my - MAP_Y)) {
       String type = over >= 0 ? "Rail end" : LABELS[cell(x, z)];
       if (over >= 0) {
@@ -539,9 +605,13 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       g.fill(99, 7, 132, 21, hover ? 0xff6f472c : 0xff243338);
       center(g, "Ends", 115, 10, hover ? TEXT : GOLD);
     }
-    String depth = "Y " + menu.bench.getY();
+    String depth = "Y " + menu.center.getY();
     text(g, depth, 185 - font.width(depth), 10, MUTED);
-    center(g, "RAIL EXTENSION", 248, 10, GOLD);
+    String heading = menu.tips.isEmpty() ? "RAIL EXTENSION"
+        : route().spur() != 0 ? "16 main + " + Math.abs(route().spur()) + " spur"
+        : route().crossover() ? "CROSSOVER" : tip().twin() ? "TWIN TRACK"
+        : MineTrack.get().narrow() ? "NARROW GAUGE" : "STANDARD RAIL";
+    center(g, heading, 248, 7, GOLD);
     map(g, mx - leftPos, my - topPos);
     if (menu.tips.isEmpty()) {
       center(g, "No rail ends", 248, 61, GOLD);
@@ -556,19 +626,14 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
           MUTED);
     } else {
       var r = route();
-      var dest = r.at(r.length());
+      var dest = r.spur() == 0 ? r.at(r.length()) : r.branch(Math.abs(r.spur()));
       String dir = tip().direction().getName().toUpperCase(Locale.ROOT);
-      center(g, dir + " " + (selected + 1) + "/" + menu.tips.size(), 248, 31, TEXT);
-      center(
-          g,
-          tip().twin() ? "Twin track" : MineTrack.get().narrow() ? "Narrow gauge" : "Standard rail",
-          248,
-          50,
-          MUTED);
-      text(g, "Distance", 193, 85, MUTED);
+      center(g, dir + " " + (selected + 1) + "/" + menu.tips.size(), 248, 23, TEXT);
+      String change = r.rise() == 0 ? "Flat" : (r.rise() > 0 ? "+" : "") + r.rise();
+      center(g, "Y " + dest.getY() + "  (" + change + ")", 248, 118, r.rise() == 0 ? MUTED : MINT);
       String[] labels = {"Iron", "Planks", MineTrack.get().narrow() ? "Track" : "Rails"};
       for (int i = 0; i < 3; i++) {
-        int y = 117 + i * 17;
+        int y = 129 + i * 16;
         var icon =
             new ItemStack(i == 0 ? Items.IRON_INGOT : i == 1 ? Items.OAK_PLANKS : railItem());
         g.renderItem(icon, 193, y);
@@ -586,6 +651,8 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       boolean ok = tip().allowed(option);
       var problem = problem();
       String status = affordable(minecraft.player, r) ? "Ready to build" : "Need materials";
+      boolean warning = ok && problem != null && problem.reason() == Reason.BLOCK;
+      if (warning && affordable(minecraft.player, r)) status = "Replaces blocks";
       if (!ok) {
         status = problem == null ? "Route blocked" : problem.reason().label;
         if (problem != null && problem.block() != null) {
@@ -593,8 +660,8 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
           if (font.width(status) > 110) status = font.plainSubstrByWidth(status, 101) + "…";
         }
       }
-      center(g, status, 248, 172, ok ? allowed() ? MINT : GOLD : BAD);
-      center(g, "X " + dest.getX() + "  Z " + dest.getZ(), 248, 210, MUTED);
+      center(g, status, 248, 179, ok ? allowed() && !warning ? MINT : GOLD : BAD);
+      center(g, "X " + dest.getX() + "  Z " + dest.getZ(), 248, 213, MUTED);
     }
     g.pose().popPose();
   }

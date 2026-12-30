@@ -9,7 +9,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /** Navigation never authorizes a build. Offers refer to a specific server snapshot. */
 public final class SurveyPackets {
-  public record Request(int menu, int revision, int x, int z, int action)
+  public record Request(int menu, int revision, int x, int y, int z, int action)
       implements CustomPacketPayload {
     static final Type<Request> TYPE =
         new Type<>(ResourceLocation.parse("descent_mines:survey_request"));
@@ -19,11 +19,12 @@ public final class SurveyPackets {
               b.writeVarInt(p.menu);
               b.writeVarInt(p.revision);
               b.writeInt(p.x);
+              b.writeInt(p.y);
               b.writeInt(p.z);
               b.writeInt(p.action);
             },
             b ->
-                new Request(b.readVarInt(), b.readVarInt(), b.readInt(), b.readInt(), b.readInt()));
+                new Request(b.readVarInt(), b.readVarInt(), b.readInt(), b.readInt(), b.readInt(), b.readInt()));
 
     public Type<Request> type() {
       return TYPE;
@@ -47,7 +48,7 @@ public final class SurveyPackets {
   }
 
   static void register(RegisterPayloadHandlersEvent event) {
-    var r = event.registrar("1");
+    var r = event.registrar("2");
     r.playToServer(
         Request.TYPE,
         Request.CODEC,

@@ -147,14 +147,14 @@ public final class SpurRepair {
             && light.getFluidState().isEmpty()
             && l.getBlockState(p.above(5)).is(wall))) return false;
     if (!l.getBlockState(p.above()).isAir() || !l.getBlockState(p.above(2)).isAir()) return false;
-    var pole = MineEquipment.column(post.defaultBlockState());
+    var pole = POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
     // Check the entire replacement span before touching either leg. Preserve ores, machines,
     // containers and fluids. Explicitly refuse to place a new upright through an entity.
     for (int z = -3; z <= 3; z++) {
       boolean end = Math.abs(z) == 3;
       var cap = p.offset(0, 5, z);
       var top = l.getBlockState(cap);
-      var beam = MineEquipment.spurBeam(end, post.defaultBlockState());
+      var beam = pole;
       if (top != beam && !rock(top, wall)) return false;
       if (Math.abs(z) < 2) continue;
       for (int h = 0; h < (end ? 5 : 4); h++) {
@@ -168,7 +168,7 @@ public final class SpurRepair {
     }
     for (int z = -3; z <= 3; z++) {
       boolean end = Math.abs(z) == 3;
-      l.setBlock(p.offset(0, 5, z), MineEquipment.spurBeam(end, post.defaultBlockState()), 2);
+      l.setBlock(p.offset(0, 5, z), pole, 2);
       if (z == 0) continue;
       if (end && l.getBlockState(p.offset(0, -1, z)).isAir())
         l.setBlock(p.offset(0, -1, z), wall.defaultBlockState(), 2);

@@ -107,6 +107,128 @@ public final class MineEngine {
     return parts;
   }
 
+  // One block of daylight between five-block cars. Create measures coupling
+  // distance from the rear bogey of one carriage to the next leading bogey.
+  private static final int CENTERS = 6;
+  private static final int COUPLING = CENTERS - 2 * BOGEY_OFFSET;
+
+  private static Map<BlockPos, BlockState> wagon(
+      BlockPos deck, Direction forward, AbstractBogeyBlock<?> bogey) {
+    var parts = new LinkedHashMap<BlockPos, BlockState>();
+    var side = forward.getClockWise();
+    var steel = part("industrial_iron_block");
+    var rim = Blocks.WAXED_CUT_COPPER_SLAB.defaultBlockState();
+    for (int i = -END; i <= END; i++) {
+      var at = deck.relative(forward, i);
+      boolean end = Math.abs(i) == END;
+      parts.put(at, Math.abs(i) == BOGEY_OFFSET
+          ? bogey.defaultBlockState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis())
+          : end ? part("railway_casing") : steel);
+      for (int sign : new int[] {-1, 1}) {
+        var edge = at.relative(side, sign);
+        parts.put(edge, end ? part("brass_casing") : steel);
+        parts.put(edge.above(), end ? rim :
+            Blocks.IRON_TRAPDOOR.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN, true)
+                .setValue(net.minecraft.world.level.block.TrapDoorBlock.FACING,
+                    sign > 0 ? side.getOpposite() : side));
+      }
+      if (end) parts.put(at.above(), rim);
+    }
+    // Native mounted storage and actors. Either flank can dock after a turn.
+    for (int k = -1; k <= 1; k++)
+      parts.put(deck.above().relative(forward, k), part("item_vault", "axis", forward.getAxis().getName()));
+    for (var outward : List.of(side, side.getOpposite()))
+      parts.put(deck.above().relative(outward),
+          part("portable_storage_interface", "facing", outward.getName()));
+    return parts;
+  }
+
+  private static CarriageContraption assemble(
+      ServerLevel level, BlockPos center, Direction forward, AbstractBogeyBlock<?> bogey,
+      MineWorks.Kind kind, boolean engine) {
+    var deck = center.above();
+    // Create assembles from the leading bogey toward the trailing one. Its
+    // local assembly direction points opposite the leading wheel's travel.
+    var anchor = deck.relative(forward, -BOGEY_OFFSET);
+    var parts = engine ? model(deck, forward, bogey, kind) : wagon(deck, forward, bogey);
+    var bounds =
+        SuperGlueEntity.span(
+            deck.relative(forward, -END).relative(forward.getClockWise(), -1),
+            deck.relative(forward, END).relative(forward.getClockWise(), 1).above());
+    if (!level
+        .getEntities(
+            (net.minecraft.world.entity.Entity) null,
+            bounds.expandTowards(0, -1, 0),
+            e -> !e.isSpectator())
+        .isEmpty()) return null;
+    for (var p :
+        BlockPos.betweenClosed(
+            BlockPos.containing(bounds.minX + .01, bounds.minY + .01, bounds.minZ + .01),
+            BlockPos.containing(bounds.maxX - .01, bounds.maxY - .01, bounds.maxZ - .01))) {
+      if (!level.hasChunkAt(p) || !level.getBlockState(p).isAir()) return null;
+    }
+    var glue = new ArrayList<SuperGlueEntity>();
+    glue.add(new SuperGlueEntity(level, bounds));
+    // Bond the outside ladders to the footplates separately. Never glue the rails
+    // underneath the deck or include a neighboring structure in the assembly.
+    if (engine) for (var outward : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
+      var step = deck.relative(outward);
+      var top = step.relative(outward);
+      var ladder = SuperGlueEntity.span(top, top.below());
+      if (!level.hasChunkAt(top)
+          || !level.getBlockState(top).isAir()
+          || !level.getBlockState(top.below()).isAir()
+          || !level.getBlockState(top.above()).isAir()
+          || !level.getEntities((net.minecraft.world.entity.Entity) null, ladder,
+              e -> !e.isSpectator()).isEmpty()) return null;
+      glue.add(new SuperGlueEntity(level, SuperGlueEntity.span(step, top)));
+      glue.add(new SuperGlueEntity(level, ladder));
+    }
+    var body = new CarriageContraption(forward);
+    // Assemble only in verified empty space. Never consume neighboring scenery or player blocks.
+    var placed = new ArrayList<BlockPos>();
+    try {
+      for (var e : parts.entrySet()) {
+        if (!level.setBlock(e.getKey(), e.getValue(), 2 | 16)) return null;
+        placed.add(e.getKey());
+      }
+      for (var bond : glue) if (!level.addFreshEntity(bond)) return null;
+      var driver = deck.above().subtract(anchor);
+      if (!body.assemble(level, anchor)
+          || !deck.relative(forward, BOGEY_OFFSET).equals(body.getSecondBogeyPos())
+          || (engine && (!body.hasForwardControls()
+              || !body.hasBackwardControls()
+              || body.getSeats().size() != 3
+              || !body.inControl(driver, forward)
+              || !body.inControl(driver, forward.getOpposite())))
+          || body.getBlocks().size() != parts.size())
+        throw new IllegalStateException(
+            "Incomplete mine engine "
+                + body.getBlocks().size()
+                + "/"
+                + parts.size()
+                + " seats="
+                + body.getSeats().size()
+                + " controls="
+                + body.hasForwardControls()
+                + "/"
+                + body.hasBackwardControls());
+      for (var local : body.getBlocks().keySet())
+        if (!parts.containsKey(anchor.offset(local)))
+          throw new IllegalStateException("Unexpected attachment " + local);
+    } catch (com.simibubi.create.content.contraptions.AssemblyException e) {
+      throw new IllegalStateException("Mine engine assembly failed", e);
+    } finally {
+      for (var bond : glue) bond.discard();
+      for (var p : placed.reversed())
+        if (level.getBlockState(p).is(parts.get(p).getBlock()))
+          level.setBlock(p, Blocks.AIR.defaultBlockState(), 2 | 16);
+    }
+    body.expandBoundsAroundAxis(Direction.Axis.Y);
+    return body;
+  }
+
   public static boolean place(ServerLevel level, MineWorks.Site s, UUID owner) {
     if (!level.getServer().isSameThread() || !MineTrack.get().narrow()) return false;
     UUID id = id(level, s);
@@ -115,103 +237,37 @@ public final class MineEngine {
     var forward = s.rotation().rotate(Direction.EAST);
     if (!level.isPositionEntityTicking(center)) return false;
     var track = s.swapsAxes() ? MineTrack.get().south() : MineTrack.get().east();
-    for (int k = -3; k <= 3; k++) {
+    for (int k = -2 * CENTERS - END; k <= END; k++) {
       var at = center.relative(forward, k);
-      if (!level.hasChunkAt(at) || level.getBlockState(at) != track) return false;
+      if (!level.isPositionEntityTicking(at) || level.getBlockState(at) != track) return false;
     }
     var type = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("railways:narrow_small_bogey"));
     if (!(type instanceof AbstractBogeyBlock<?> bogey)) return false;
     var direction = Vec3.atLowerCornerOf(forward.getNormal());
-    var midpoint = Vec3.atBottomCenterOf(center);
     var offset = direction.scale(BOGEY_OFFSET);
+    var centers = List.of(center, center.relative(forward, -CENTERS), center.relative(forward, -2 * CENTERS));
     for (var graph : Create.RAILWAYS.trackNetworks.values()) {
-      var front = wheels(level, graph, bogey, midpoint.add(offset), direction);
-      if (front == null) continue;
-      var back = wheels(level, graph, bogey, midpoint.subtract(offset), direction);
-      if (back == null) continue;
-      var deck = center.above();
-      // Create assembles from the leading bogey toward the trailing one. Its
-      // local assembly direction points opposite the leading wheel's travel.
-      var anchor = deck.relative(forward, -BOGEY_OFFSET);
-      var parts = model(deck, forward, bogey, s.kind());
-      var bounds =
-          SuperGlueEntity.span(
-              deck.relative(forward, -END).relative(forward.getClockWise(), -1),
-              deck.relative(forward, END).relative(forward.getClockWise(), 1).above());
-      if (!level
-          .getEntities(
-              (net.minecraft.world.entity.Entity) null,
-              bounds.expandTowards(0, -1, 0),
-              e -> !e.isSpectator())
-          .isEmpty()) return false;
-      for (var p :
-          BlockPos.betweenClosed(
-              BlockPos.containing(bounds.minX + .01, bounds.minY + .01, bounds.minZ + .01),
-              BlockPos.containing(bounds.maxX - .01, bounds.maxY - .01, bounds.maxZ - .01))) {
-        if (!level.hasChunkAt(p) || !level.getBlockState(p).isAir()) return false;
+      var cars = new ArrayList<Carriage>();
+      for (var at : centers) {
+        var midpoint = Vec3.atBottomCenterOf(at);
+        var front = wheels(level, graph, bogey, midpoint.add(offset), direction);
+        if (front == null) break;
+        var back = wheels(level, graph, bogey, midpoint.subtract(offset), direction);
+        if (back == null) break;
+        cars.add(new Carriage(front, back, BOGEY_OFFSET * 2));
       }
-      var glue = new ArrayList<SuperGlueEntity>();
-      glue.add(new SuperGlueEntity(level, bounds));
-      // Bond the outside ladders to the footplates separately. Never glue the rails
-      // underneath the deck or include a neighboring structure in the assembly.
-      for (var outward : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
-        var step = deck.relative(outward);
-        var top = step.relative(outward);
-        var ladder = SuperGlueEntity.span(top, top.below());
-        if (!level.hasChunkAt(top)
-            || !level.getBlockState(top).isAir()
-            || !level.getBlockState(top.below()).isAir()
-            || !level.getBlockState(top.above()).isAir()
-            || !level.getEntities((net.minecraft.world.entity.Entity) null, ladder,
-                e -> !e.isSpectator()).isEmpty()) return false;
-        glue.add(new SuperGlueEntity(level, SuperGlueEntity.span(step, top)));
-        glue.add(new SuperGlueEntity(level, ladder));
+      if (cars.size() != centers.size()) continue;
+      // Publish only a complete train. A blocked car leaves no partial train
+      // in the graph, so the existing lift retry can safely try again.
+      var bodies = new ArrayList<CarriageContraption>();
+      for (var at : centers) {
+        var body = assemble(level, at, forward, bogey, s.kind(), at.equals(center));
+        if (body == null) return false;
+        bodies.add(body);
       }
-      var body = new CarriageContraption(forward);
-      // Assemble only in verified empty space. Never consume neighboring scenery or player blocks.
-      var placed = new ArrayList<BlockPos>();
-      try {
-        for (var e : parts.entrySet()) {
-          if (!level.setBlock(e.getKey(), e.getValue(), 2 | 16)) return false;
-          placed.add(e.getKey());
-        }
-        for (var bond : glue) if (!level.addFreshEntity(bond)) return false;
-        var driver = deck.above().subtract(anchor);
-        if (!body.assemble(level, anchor)
-            || !deck.relative(forward, BOGEY_OFFSET).equals(body.getSecondBogeyPos())
-            || !body.hasForwardControls()
-            || !body.hasBackwardControls()
-            || body.getSeats().size() != 3
-            || !body.inControl(driver, forward)
-            || !body.inControl(driver, forward.getOpposite())
-            || body.getBlocks().size() != parts.size())
-          throw new IllegalStateException(
-              "Incomplete mine engine "
-                  + body.getBlocks().size()
-                  + "/"
-                  + parts.size()
-                  + " seats="
-                  + body.getSeats().size()
-                  + " controls="
-                  + body.hasForwardControls()
-                  + "/"
-                  + body.hasBackwardControls());
-        for (var local : body.getBlocks().keySet())
-          if (!parts.containsKey(anchor.offset(local)))
-            throw new IllegalStateException("Unexpected attachment " + local);
-      } catch (com.simibubi.create.content.contraptions.AssemblyException e) {
-        throw new IllegalStateException("Mine engine assembly failed", e);
-      } finally {
-        for (var bond : glue) bond.discard();
-        for (var p : placed.reversed())
-          if (level.getBlockState(p).is(parts.get(p).getBlock()))
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), 2 | 16);
-      }
-      body.expandBoundsAroundAxis(Direction.Axis.Y);
-      var car = new Carriage(front, back, BOGEY_OFFSET * 2);
-      Train train = new Train(id, owner, graph, List.of(car), List.of(), true, 0);
+      Train train = new Train(id, owner, graph, cars, List.of(COUPLING, COUPLING), true, 0);
       train.name = Component.literal(s.kind().name + " • Pit Pony");
-      car.setContraption(level, body);
+      for (int i = 0; i < cars.size(); i++) cars.get(i).setContraption(level, bodies.get(i));
       train.collectInitiallyOccupiedSignalBlocks();
       Create.RAILWAYS.addTrain(train);
       Create.RAILWAYS.markTracksDirty();

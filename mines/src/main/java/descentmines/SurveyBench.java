@@ -22,8 +22,12 @@ public final class SurveyBench extends Block {
   public static final Supplier<SurveyBench> BLOCK =
       BLOCKS.register("survey_bench", SurveyBench::new);
 
+  public static final Supplier<OreStation> STATION = BLOCKS.register("ore_station",
+      () -> new OreStation(Properties.ofFullCopy(Blocks.IRON_BLOCK)));
+
   static void register(IEventBus bus) {
     ITEMS.register("survey_bench", () -> new BlockItem(BLOCK.get(), new Item.Properties()));
+    ITEMS.register("ore_station", () -> new BlockItem(STATION.get(), new Item.Properties()));
     BLOCKS.register(bus);
     ITEMS.register(bus);
     SurveyMenu.register(bus);

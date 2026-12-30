@@ -10,25 +10,10 @@ import net.neoforged.fml.ModList;
 final class MineEquipment {
   static final boolean AVAILABLE = ModList.get().isLoaded("create");
 
-  // A pole has neither horizontal axis. The crosspiece joins the pole below at each end.
-  private static final class Girders {
-    static final BlockState POLE = part("metal_girder");
-    static final BlockState Z = part("metal_girder", "z", "true");
-    static final BlockState Z_END = part("metal_girder", "z", "true", "bottom", "true");
-  }
-
+  // Recognize legacy girder beams in older chunks.
   static boolean isGirder(BlockState state) {
-    return Girders.POLE != null && state.is(Girders.POLE.getBlock());
-  }
-
-  static BlockState column(BlockState fallback) {
-    return Girders.POLE == null ? fallback : Girders.POLE;
-  }
-
-  // Spurs run along local X. Site.orient rotates their Z spans with the mine.
-  static BlockState spurBeam(boolean end, BlockState fallback) {
-    if (Girders.POLE == null) return fallback;
-    return end ? Girders.Z_END : Girders.Z;
+    var girder = part("metal_girder");
+    return girder != null && state.is(girder.getBlock());
   }
 
   static BlockState part(String name, String... properties) {

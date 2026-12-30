@@ -20,11 +20,14 @@ final class SurveyChunks {
     var tip = route.tip();
     for (int i = -7; i <= route.length(); i++) {
       var at = i < 0 ? tip.pos().relative(tip.direction(), i) : route.at(i);
-      var side = (i <= 8 ? tip.direction() : route.exit()).getClockWise();
+      var side = route.heading(i).getClockWise();
       for (int j = -3; j <= (tip.twin() ? 7 : 3); j++) add(at.relative(side, j));
-      if (i == 8 && route.turns())
-        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) add(at.offset(x, 0, z));
+      if (i == route.pivot() && route.turns())
+        for (int x = -4; x <= 4; x++)
+          for (int z = -4; z <= 4; z++) add(route.center(i).offset(x, 0, z));
     }
+    for (int i = 1; i <= Math.abs(route.spur()); i++)
+      for (int j = -3; j <= 3; j++) add(route.branch(i).relative(tip.direction(), j));
     for (var c : chunks) level.getChunkSource().addRegionTicket(TYPE, c, 0, key);
   }
 
