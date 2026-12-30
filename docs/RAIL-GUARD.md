@@ -1,6 +1,6 @@
 # Mine rail updates in 1.3.2
 
-The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Abandoned Mines. Remove the old guard JAR before starting. For terrain 3.9.1, install Abandoned Mines 1.3.2 on the server and every client. See the [installation guide](../README.md#compatibility).
+The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Abandoned Mines. Remove the old guard JAR before starting. For terrain 3.9.2, install Abandoned Mines 1.3.2-local.392 on the server and every client. See the [installation guide](../README.md#compatibility).
 
 ## Why exploration could stall
 
