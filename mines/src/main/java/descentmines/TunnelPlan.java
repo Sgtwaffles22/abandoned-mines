@@ -53,7 +53,7 @@ final class TunnelPlan {
     if (girder == null) return false;
     for (int i = 0; i < 8; i++) {
       var p = tip.pos().relative(tip.direction(), -i).above(5);
-      if (!l.hasChunkAt(p)) break;
+      if (!SurveyMenu.loaded(l, p)) break;
       if (l.getBlockState(p).is(girder.getBlock())) return true;
     }
     return false;
@@ -137,7 +137,7 @@ final class TunnelPlan {
       var at = e.getKey();
       if (l.isOutsideBuildHeight(at) || !l.getWorldBorder().isWithinBounds(at))
         return new Problem(Reason.WORLD_LIMIT, at);
-      if (!l.hasChunkAt(at)) return new Problem(Reason.UNLOADED, at);
+      if (!SurveyMenu.loaded(l, at)) return new Problem(Reason.UNLOADED, at);
       if (player != null && !l.mayInteract(player, at))
         return new Problem(Reason.PROTECTED, at);
       var old = l.getBlockState(at);

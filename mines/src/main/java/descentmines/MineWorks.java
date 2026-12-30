@@ -19,6 +19,7 @@ import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.structures.MineshaftPieces;
 
 /** One reproducible mine plan per survey square, independent of chunk decoration order. */
 public final class MineWorks {
@@ -330,8 +331,10 @@ public final class MineWorks {
     if (owner && submerged) return;
     var build = new MineWorks(region, s, cp);
     build.sealed = submerged;
+    // The bench, station core and lift must share one decision in the owning chunk.
+    if (owner && !build.safe(structures)) return;
     build.network();
-    if (owner && build.safe(structures)) {
+    if (owner) {
       build.head();
       build.shaft();
     } else if (!owner
@@ -401,15 +404,35 @@ public final class MineWorks {
             if (cp.getChessboardDistance(new ChunkPos(it.nextLong())) > 8) return false;
         }
         for (var start : structures.startsForStructure(chunk.getPos(), a -> true))
-          for (var piece : start.getPieces())
-            if (piece.getBoundingBox().intersects(box) || piece.getBoundingBox().intersects(shaft))
-              return false;
+          for (var piece : start.getPieces()) {
+            var bounds = piece.getBoundingBox();
+            if (bounds.intersects(box)) return false;
+            if (!bounds.intersects(shaft)) continue;
+            // A vanilla corridor can cross a sealed vertical run. The shaft lining
+            // closes both ends. Keep other structures and the station protected.
+            if (!(piece instanceof MineshaftPieces.MineShaftCorridor)
+                || bounds.minY() <= y + 12 || !clearCrossing(bounds)) return false;
+          }
       }
     for (int x = -5; x <= 5; x++)
       for (int z = -4; z <= 4; z++) {
         var state = world.getBlockState(s.at(x, s.top, z));
         if (!state.getFluidState().isEmpty() || state.hasBlockEntity()) return false;
       }
+    return true;
+  }
+
+  private boolean clearCrossing(BoundingBox bounds) {
+    for (int h = bounds.minY(); h <= bounds.maxY(); h++)
+      for (int x = -kind.rx; x <= kind.rx; x++)
+        for (int z = -kind.rz; z <= kind.rz; z++) {
+          var at = s.at(x, h, z);
+          if (!bounds.isInside(at)) continue;
+          var state = world.getBlockState(at);
+          // The normal writer preserves these. Reject a blocked shaft before
+          // generating the station instead of cutting through a spawner.
+          if (state.hasBlockEntity() || state.is(BEDROCK)) return false;
+        }
     return true;
   }
 

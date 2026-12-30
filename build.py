@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 VERSION = '21.1.269'
 OUT = ROOT / 'build'
-NAME = 'descent-mines-1.21.1-1.3.3.jar'
+NAME = 'descent-mines-1.21.1-1.3.4.jar'
 
 
 def main():

@@ -29,17 +29,134 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   private final SurveyViewport view = new SurveyViewport(SIZE);
   private final List<Key> keys = new ArrayList<>();
   private int selected = 0, option = 0;
-  private boolean sent = false;
+  private boolean sent, waiting, loading;
+  private int revision;
+  private BlockPos keep;
+  private int delay, emptyTicks;
+  private Key build;
 
   public SurveyScreen(SurveyMenu menu, Inventory inv, Component name) {
     super(menu, inv, name);
     imageWidth = 312;
     imageHeight = 228;
+    bounds();
+    focus(menu.center);
+    choose(menu.center);
+  }
+
+  private void bounds() {
+    var low = menu.constrain(Integer.MIN_VALUE, Integer.MIN_VALUE).subtract(menu.bench);
+    var high = menu.constrain(Integer.MAX_VALUE, Integer.MAX_VALUE).subtract(menu.bench);
+    view.bounds(low.getX(), high.getX(), low.getZ(), high.getZ());
+  }
+
+  private void choose(BlockPos pos) {
+    selected = option = 0;
+    for (int i = 0; i < menu.tips.size(); i++)
+      if (menu.tips.get(i).pos().equals(pos)) {
+        select(i);
+        return;
+      }
     for (int i = 0; i < menu.tips.size(); i++)
       if (menu.tips.get(i).available() != 0) {
         select(i);
-        break;
+        return;
       }
+  }
+
+  private void focus(BlockPos at) {
+    view.center(R + at.getX() - menu.bench.getX(), R + at.getZ() - menu.bench.getZ());
+    delay = 0;
+  }
+
+  private BlockPos camera() {
+    return menu.bench.offset(view.column(R) - R, 0, view.row(R) - R);
+  }
+
+  private byte cell(int col, int row) {
+    int x = col + menu.bench.getX() - menu.center.getX();
+    int y = row + menu.bench.getZ() - menu.center.getZ();
+    return x < 0 || x >= SIZE || y < 0 || y >= SIZE ? UNKNOWN : menu.map[y * SIZE + x];
+  }
+
+  private boolean needsPage() {
+    int x = menu.center.getX() - menu.bench.getX();
+    int z = menu.center.getZ() - menu.bench.getZ();
+    return view.column(0) < x
+        || view.row(0) < z
+        || view.column(SIZE - 1) >= x + SIZE
+        || view.row(SIZE - 1) >= z + SIZE;
+  }
+
+  private void request(int action) {
+    if (waiting || sent) return;
+    var c = camera();
+    if (action < 120) {
+      waiting = true;
+      loading = action >= 0;
+      keep = menu.tips.isEmpty() ? null : tip().pos();
+    } else sent = true;
+    net.neoforged.neoforge.network.PacketDistributor.sendToServer(
+        new SurveyPackets.Request(menu.containerId, menu.revision, c.getX(), c.getZ(), action));
+  }
+
+  private void sync() {
+    if (revision == menu.revision) return;
+    revision = menu.revision;
+    if (!waiting) keep = null;
+    boolean preserve = keep != null;
+    int old = option;
+    if (keep != null && (!view.inside(x(keep) - MAP_X, z(keep) - MAP_Y))) keep = null;
+    choose(keep == null ? camera() : keep);
+    if (preserve && !menu.tips.isEmpty() && tip().pos().equals(keep) && (!tip().twin() || old < 4))
+      option = old;
+    waiting = loading = false;
+    bounds();
+    if (menu.tips.isEmpty() != keys.isEmpty()) rebuildWidgets();
+  }
+
+  @Override
+  protected void containerTick() {
+    super.containerTick();
+    sync();
+    if (delay > 0) delay--;
+    else if (!view.pressed() && !waiting && !sent) {
+      // On first arrival the surrounding starter rails can still be generating.
+      if (needsPage()
+          || menu.tips.isEmpty()
+              && camera().equals(menu.bench)
+              && ++emptyTicks % 40 == 0
+              && emptyTicks <= 400) request(-1);
+    }
+  }
+
+  @Override
+  public boolean keyPressed(int key, int scan, int modifiers) {
+    switch (key) {
+      case 263, 65 -> view.pan(-16, 0);
+      case 262, 68 -> view.pan(16, 0);
+      case 265, 87 -> view.pan(0, -16);
+      case 264, 83 -> view.pan(0, 16);
+      case 268 -> view.reset();
+      case 269 -> {
+        if (menu.saved.isEmpty()) focus(menu.bench);
+        else {
+          int i = menu.saved.size() - 1;
+          for (int n = 0; n < menu.saved.size(); n++)
+            if (menu.saved.get(n).pos().equals(camera()))
+              i = Math.floorMod(n - 1, menu.saved.size());
+          var at = menu.saved.get(i).pos();
+          focus(at);
+          for (int n = 0; n < menu.tips.size(); n++)
+            if (menu.tips.get(n).pos().equals(at)) select(n);
+        }
+      }
+      default -> {
+        return super.keyPressed(key, scan, modifiers);
+      }
+    }
+    delay = 2;
+    return true;
   }
 
   private Tip tip() {
@@ -87,7 +204,16 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   }
 
   private boolean allowed() {
-    return !sent && tip().allowed(option) && affordable(minecraft.player, route());
+    return !sent
+        && !waiting
+        && !view.pressed()
+        && !needsPage()
+        && !menu.tips.isEmpty()
+        && (unsurveyed() || tip().allowed(option) && affordable(minecraft.player, route()));
+  }
+
+  private boolean unsurveyed() {
+    return problem() != null && problem().reason() == Reason.UNLOADED;
   }
 
   @Override
@@ -117,20 +243,16 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
         111,
         "Build shaft",
         () -> {
-          if (allowed() && minecraft.gameMode != null) {
-            sent = true;
-            minecraft.gameMode.handleInventoryButtonClick(
-                menu.containerId, selected * OPTIONS + option);
-          }
+          if (allowed()) request(selected * OPTIONS + option + (unsurveyed() ? 0 : 120));
         },
         this::allowed,
         this::allowed);
-    keys.getLast()
-        .setTooltip(
-            net.minecraft.client.gui.components.Tooltip.create(
-                Component.literal(
-                    "Build immediately. Excavated terrain, plants and ore are lost. Costs show held /"
-                        + " required.")));
+    build = keys.getLast();
+    build.setTooltip(
+        net.minecraft.client.gui.components.Tooltip.create(
+            Component.literal(
+                "Survey checks terrain for free. Build spends materials and removes terrain and"
+                    + " ore.")));
   }
 
   private void key(
@@ -208,11 +330,22 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     if (!view.inside(x, y) || vertical == 0)
       return super.mouseScrolled(mx, my, horizontal, vertical);
     view.zoomAt(x, y, vertical > 0 ? 1 : -1);
+    delay = 2;
     return true;
+  }
+
+  private boolean overSaved(double mx, double my) {
+    return !menu.saved.isEmpty()
+        && mx >= leftPos + 98
+        && mx < leftPos + 133
+        && my >= topPos + 6
+        && my < topPos + 22;
   }
 
   @Override
   public boolean mouseClicked(double mx, double my, int button) {
+    sync();
+    if (button == 0 && overSaved(mx, my)) return keyPressed(269, 0, 0);
     int x = mapX(mx), y = mapY(my);
     if (view.inside(x, y)) {
       if (button == 0) {
@@ -221,6 +354,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       }
       if (button == 1) {
         view.reset();
+        if (!waiting) request(-1);
         return true;
       }
     }
@@ -240,7 +374,12 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
   public boolean mouseReleased(double mx, double my, int button) {
     if (button != 0 || !view.pressed()) return super.mouseReleased(mx, my, button);
     int x = mapX(mx), y = mapY(my);
-    if (!view.releaseIsClick(x, y) || menu.tips.isEmpty()) return true;
+    if (!view.releaseIsClick(x, y)) {
+      delay = 1;
+      return true;
+    }
+    sync();
+    if (menu.tips.isEmpty()) return true;
     x += MAP_X;
     y += MAP_Y;
     int i = nearby(x, y);
@@ -279,27 +418,35 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     for (int row = view.row(0); row <= lastY; row++) {
       int from = view.column(0);
       while (from <= lastX) {
-        byte b = menu.map[row * SIZE + from];
+        byte b = cell(from, row);
         int to = from + 1;
-        while (to <= lastX && menu.map[row * SIZE + to] == b) to++;
+        while (to <= lastX && cell(to, row) == b) to++;
         g.fill(
-            MAP_X + Math.max(0, view.pixelX(from)), MAP_Y + Math.max(0, view.pixelY(row)),
-            MAP_X + Math.min(SIZE, view.pixelX(to)), MAP_Y + Math.min(SIZE, view.pixelY(row + 1)),
+            MAP_X + Math.max(0, view.pixelX(from)),
+            MAP_Y + Math.max(0, view.pixelY(row)),
+            MAP_X + Math.min(SIZE, view.pixelX(to)),
+            MAP_Y + Math.min(SIZE, view.pixelY(row + 1)),
             COLORS[b]);
         from = to;
       }
     }
-    for (int k = 8; k < SIZE; k += 16) {
-      int x = MAP_X + view.pixelX(k), y = MAP_Y + view.pixelY(k);
-      if (x >= MAP_X && x < MAP_X + SIZE) g.fill(x, 26, x + 1, 203, 0x1ed3f5eb);
-      if (y >= MAP_Y && y < MAP_Y + SIZE) g.fill(9, y, 186, y + 1, 0x1ed3f5eb);
-    }
+    for (int k = view.column(0); k <= lastX; k++)
+      if (Math.floorMod(k - 8, 16) == 0) {
+        int x = MAP_X + view.pixelX(k);
+        if (x >= MAP_X) g.fill(x, 26, x + 1, 203, 0x1ed3f5eb);
+      }
+    for (int k = view.row(0); k <= lastY; k++)
+      if (Math.floorMod(k - 8, 16) == 0) {
+        int y = MAP_Y + view.pixelY(k);
+        if (y >= MAP_Y) g.fill(9, y, 186, y + 1, 0x1ed3f5eb);
+      }
     if (!menu.tips.isEmpty()) {
       var r = route();
       int ink = tip().allowed(option) ? MINT : BAD;
       for (int i = 1; i <= r.length(); i++) {
         dot(g, r.at(i), Math.max(1, view.zoom() / 2), ink);
-        if (tip().twin()) dot(g, r.at(i).relative(r.exit().getClockWise(), 4), Math.max(1, view.zoom() / 2), ink);
+        if (tip().twin())
+          dot(g, r.at(i).relative(r.exit().getClockWise(), 4), Math.max(1, view.zoom() / 2), ink);
       }
       for (int i = 0; i < (tip().twin() ? 4 : OPTIONS); i++) {
         var choice = tip().route(i);
@@ -324,17 +471,26 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       dot(g, problem.pos(), 1, TEXT);
     }
     center(g, "N", 97, 30, TEXT);
+
     int x = view.column(mx - MAP_X), z = view.row(my - MAP_Y);
-    if (problem != null) {
+    if (overSaved(mx + leftPos, my + topPos)) {
+      center(g, "Jump to saved end · End", 97, 210, GOLD);
+    } else if (waiting || needsPage()) {
+      center(
+          g,
+          loading ? "Surveying route…" : view.pressed() ? "Release to survey" : "Updating map…",
+          97,
+          210,
+          MINT);
+    } else if (problem != null) {
       String details =
           switch (problem.reason()) {
-            case RANGE -> "Move bench closer to rail end";
-            case UNLOADED -> "Load area and reopen bench";
+            case UNLOADED -> "Survey before building";
             default -> "Check " + problem.pos().toShortString();
           };
       text(g, details, 10, 210, BAD);
     } else if (view.inside(mx - MAP_X, my - MAP_Y)) {
-      String type = over >= 0 ? "Rail end" : LABELS[menu.map[z * SIZE + x]];
+      String type = over >= 0 ? "Rail end" : LABELS[cell(x, z)];
       if (over >= 0) {
         x = R + menu.tips.get(over).pos().getX() - menu.bench.getX();
         z = R + menu.tips.get(over).pos().getZ() - menu.bench.getZ();
@@ -346,7 +502,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
           210,
           TEXT);
     } else {
-      center(g, "Scroll zoom · Drag · RMB reset", 97, 210, MUTED);
+      center(g, "Drag · Scroll zoom · RMB home", 97, 210, MUTED);
     }
   }
 
@@ -363,6 +519,11 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
 
   @Override
   protected void renderBg(GuiGraphics g, float partial, int mx, int my) {
+    sync();
+    if (!menu.tips.isEmpty()) {
+      String label = loading ? "Surveying…" : unsurveyed() ? "Survey route" : "Build shaft";
+      if (!build.getMessage().getString().equals(label)) build.setMessage(Component.literal(label));
+    }
     for (var key : keys) key.active = key.enabled.getAsBoolean();
     g.pose().pushPose();
     g.pose().translate(leftPos, topPos, 0);
@@ -371,7 +532,13 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
     g.fill(0, 0, 312, 2, 0xffe4ac6b);
     g.fill(3, 3, 309, 225, 0xff162123);
     text(g, "MINE SURVEY", 10, 10, GOLD);
-    center(g, view.zoom() + "×", 101, 10, MINT);
+    center(g, view.zoom() + "×", 86, 10, MINT);
+    if (!menu.saved.isEmpty()) {
+      boolean hover = overSaved(mx, my);
+      g.fill(98, 6, 133, 22, hover ? GOLD : 0xff51706c);
+      g.fill(99, 7, 132, 21, hover ? 0xff6f472c : 0xff243338);
+      center(g, "Ends", 115, 10, hover ? TEXT : GOLD);
+    }
     String depth = "Y " + menu.bench.getY();
     text(g, depth, 185 - font.width(depth), 10, MUTED);
     center(g, "RAIL EXTENSION", 248, 10, GOLD);
@@ -381,8 +548,8 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
       g.drawWordWrap(
           font,
           Component.literal(
-              "Place the bench near the end of a straight railway at the same height. Only loaded"
-                  + " terrain is shown."),
+              "Drag or use arrows to pan. Right-click for the bench. Press End for saved rail"
+                  + " ends."),
           196,
           82,
           104,
@@ -426,12 +593,7 @@ public final class SurveyScreen extends AbstractContainerScreen<SurveyMenu> {
           if (font.width(status) > 110) status = font.plainSubstrByWidth(status, 101) + "…";
         }
       }
-      center(
-          g,
-          status,
-          248,
-          172,
-          ok ? allowed() ? MINT : GOLD : BAD);
+      center(g, status, 248, 172, ok ? allowed() ? MINT : GOLD : BAD);
       center(g, "X " + dest.getX() + "  Z " + dest.getZ(), 248, 210, MUTED);
     }
     g.pose().popPose();

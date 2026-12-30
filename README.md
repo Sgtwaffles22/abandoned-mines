@@ -1,22 +1,24 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.3.3
+# Abandoned Mines 1.3.4
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Clean source ZIP](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.3/abandoned-mines-1.3.3-source-clean.zip) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
+[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
 
 ## Compatibility
 
 Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.2).
 
-[Download Abandoned Mines 1.3.3](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.3/descent-mines-1.21.1-1.3.3.jar). Close Minecraft, stop the server and back up your world. Replace the previous companion on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.3.4 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
-## New in 1.3.3
+## New in 1.3.4
 
-NeoForge now accepts later 3.x terrain updates without a separate compatibility build for each patch. The terrain requirement starts at stable 3.9.0. Gameplay and assets are unchanged from 1.3.2.
+Extend either end of the railway from the original survey bench. Drag the map in any direction at 1× or while zoomed in. The map follows each paid extension and the bench remembers its rail ends between visits.
+
+In newly generated mines, a vanilla mineshaft corridor crossing the middle of the shaft can be sealed behind its lining. The central station and its lift share the same generation check. Unrelated structures and block entities such as cave spider spawners can still exclude a site. Existing chunks stay as they are.
 
 ## Mine features
 
@@ -71,13 +73,15 @@ New main lines reach 48 blocks each way from the bottom station. Each side keeps
 
 Look beside the bottom landing for the copper-trimmed table with a map on top. You can also craft one. Across the top row place paper, a compass and paper. Across the middle place an iron ingot, a crafting table and an iron ingot. Put one copper ingot in the bottom center.
 
-1. Right-click the bench. The north-up map covers 177 × 177 blocks at bench height. Gold lines are rails, outlined squares are rail ends and blue marks the bench. Move the cursor over the map to read coordinates. Dark unsurveyed squares are outside the loaded area. Scroll over the map to zoom from 1× to 8× around the pointer. Hold the left button and drag to pan while zoomed in. Right-click the map to return to the full survey.
+1. Right-click the bench. The north-up map shows a 177 × 177 window at bench height. Gold lines are rails, outlined squares are rail ends and blue marks the bench. Drag with the left mouse button, or pan 16 blocks at a time with WASD or the arrow keys. Scroll to zoom from 1× to 8× around the pointer. Right-click the map or press **Home** to return to the bench. Panning reads loaded terrain only.
 2. Click an end or cycle with the arrows. Pick a destination dot or use the direction and distance buttons. Single lines can run straight for 8, 16, 24 or 32 blocks. A left or right bend runs 8 blocks forward before turning and costs at least 16 blocks. Both tracks of a twin line extend straight together.
 3. The panel shows inventory counts and the price. Each 8 blocks of **one track** costs **2 iron ingots, 4 planks and 8 rails**. Mix any planks. Use regular rails with vanilla tracks or the matching narrow-gauge track with Create and Steam ’n’ Rails. Keep materials in your main inventory or hotbar. Creative building is free.
-4. Check the preview before confirming. **Build shaft** excavates the route immediately, including stone, ore, mycelium, mushrooms and other natural cave growth, without returning drops. It installs a track bed, lights and rails. Main lines use brick frames. Extending a spur with steel frames continues the girders. A red marker identifies the first obstruction. The panel names the block or explains a map or loading limit. Fluids, machinery, containers, other tracks and protected blocks can prevent construction. Avoid routes through player builds made of natural rock. The server rechecks the route and payment before building.
-5. Reopen to survey the new end. For longer lines move the bench toward the work site on the same Y level as the track. A rail end needs at least three straight supported track blocks. Carry a spare bench to expand an existing mine.
+4. If the route enters dark, unloaded terrain, click **Survey route**. The server temporarily loads the selected route for inspection. Surveying is free. If the route is clear, check the preview and click **Build shaft** to confirm. Construction excavates the route immediately, including stone, ore, mycelium, mushrooms and other natural cave growth, without returning drops. It installs a track bed, lights and rails. Main lines use brick frames. Extending a spur with steel frames continues the girders. A red marker identifies the first obstruction. The panel identifies the obstruction or prompts you to survey unloaded terrain. Fluids, machinery, containers, other tracks and protected blocks can prevent construction. Avoid routes through player builds made of natural rock. The server rechecks the route and payment before building.
+5. After construction the map centers on the new rail end. Continue building from the same bench. Click **Ends** or press **End** to cycle through the most recent ends extended by this bench. The server saves up to 64 endpoints per bench location, shared by players. Previously built lines become bookmarked when you extend them with this version. A rail end needs three straight, supported track blocks.
 
-![A 24-block turn at 3× zoom](docs/survey-map.png)
+The map can pan 192 blocks beyond the bounds of the bench and its saved ends in each direction. That area grows as you build. A survey only holds one route for a short time. If it unloads, survey it again before building.
+
+![A second 32-block order from the same bench at 1× zoom](docs/survey-map.png)
 
 ## Existing worlds
 
@@ -99,4 +103,4 @@ Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.3.3.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.3.4.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.

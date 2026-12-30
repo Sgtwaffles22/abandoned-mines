@@ -1,12 +1,13 @@
 package descentmines.client;
 
 /**
- * Pixel-aligned view of a fixed square survey. Screen coordinates are relative to the map.
- * Integer cell sizes keep the terrain, route and hit tests on the same pixel boundaries.
+ * Pixel-aligned view of a scrolling survey. Screen coordinates are relative to the map. Integer
+ * cell sizes keep the terrain, route and hit tests on the same pixel boundaries.
  */
 final class SurveyViewport {
   private final int size;
   private int zoom = 1, left, top;
+  private int minX = -192, maxX = 192, minY = -192, maxY = 192;
   private int pressX, pressY, startLeft, startTop;
   private boolean pressed, dragged;
 
@@ -38,10 +39,22 @@ final class SurveyViewport {
     return x >= 0 && x < size && y >= 0 && y < size;
   }
 
+  void bounds(int minX, int maxX, int minY, int maxY) {
+    this.minX = minX;
+    this.maxX = maxX;
+    this.minY = minY;
+    this.maxY = maxY;
+    scroll(left, top);
+  }
+
+  void pan(int x, int y) {
+    scroll(left + x * zoom, top + y * zoom);
+  }
+
   private void scroll(int x, int y) {
-    int limit = size * (zoom - 1);
-    left = Math.clamp(x, 0, limit);
-    top = Math.clamp(y, 0, limit);
+    int edge = size * (zoom - 1);
+    left = Math.clamp(x, minX * zoom, maxX * zoom + edge);
+    top = Math.clamp(y, minY * zoom, maxY * zoom + edge);
   }
 
   void reset() {
@@ -59,7 +72,9 @@ final class SurveyViewport {
     int old = zoom;
     zoom = Math.clamp(zoom + direction, 1, 8);
     // Scale about the center of the pointed pixel, preserving the block under the cursor.
-    scroll((int) ((left + x + .5) * zoom / old) - x, (int) ((top + y + .5) * zoom / old) - y);
+    scroll(
+        (int) Math.floor((left + x + .5) * zoom / old) - x,
+        (int) Math.floor((top + y + .5) * zoom / old) - y);
   }
 
   void press(int x, int y) {
