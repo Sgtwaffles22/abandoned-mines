@@ -23,6 +23,11 @@ public record MineTrack(BlockState east, BlockState south, boolean narrow) {
     return Holder.SURFACE;
   }
 
+  public boolean crossing(BlockState state) {
+    return narrow && state.is(east.getBlock())
+        && state == shape(east, east.getBlock().getStateDefinition().getProperty("shape"), "cr_o");
+  }
+
   private static MineTrack standard() {
     if (ModList.get().isLoaded("create")) {
       var block =

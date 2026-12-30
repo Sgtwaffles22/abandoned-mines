@@ -1,4 +1,4 @@
-"""Compile Abandoned Mines against an existing terrain JAR without rebuilding the core."""
+"""Compile Create: Abandoned Mines against an existing terrain JAR without rebuilding the core."""
 import argparse
 import json
 import os
@@ -6,12 +6,15 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 VERSION = '21.1.269'
 OUT = ROOT / 'build'
-NAME = 'abandoned-mines-1.21.1-1.4.0-beta.2.1.jar'
+with (ROOT / 'mines/src/main/resources/META-INF/neoforge.mods.toml').open('rb') as metadata:
+    MOD_VERSION = tomllib.load(metadata)['mods'][0]['version']
+NAME = f'create-abandoned-mines-1.21.1-{MOD_VERSION}.jar'
 
 
 def main():

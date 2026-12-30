@@ -39,6 +39,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public static final int FLAT = 10, CROSSOVER = FLAT + 2 * (1 + 2 + 3 + 4), 
       SPUR_LEFT = CROSSOVER + 1, SPUR_RIGHT = SPUR_LEFT + 4, OPTIONS = SPUR_RIGHT + 4;
   public static final int BUILD = MAX_TIPS * OPTIONS;
+  public static final int SELECT_TRACK = -2;
 
   public static int straight(int units, int rise) {
     if (units < 1 || units > 4 || Math.abs((long) rise) > units)
@@ -62,6 +63,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
   private SurveyChunks chunks;
   private long lastScan = -100;
   private SurveyPackets.Request queued;
+  private BlockPos selectedTrack;
   private boolean preparing;
   public List<Tip> tips;
   public Map<Integer, Problem> problems;
@@ -72,7 +74,10 @@ public final class SurveyMenu extends AbstractContainerMenu {
     BLOCK("Will replace"),
     PROTECTED("Protected area"),
     DENIED("Excavation denied"),
-    OCCUPIED("Clear the work site");
+    OCCUPIED("Clear the work site"),
+    BENCH("Protected bench"),
+    STRAIGHT("Need straight rail"),
+    JUNCTION("Junction overlaps");
 
     public final String label;
 
@@ -108,14 +113,20 @@ public final class SurveyMenu extends AbstractContainerMenu {
     }
   }
 
-  public record Tip(BlockPos pos, Direction direction, boolean twin, long available, long glass, long bridge) {
+  public record Tip(BlockPos pos, Direction direction, boolean twin, long available, long glass,
+                    long bridge, boolean existing) {
+    public Tip(BlockPos pos, Direction direction, boolean twin, long available, long glass, long bridge) {
+      this(pos, direction, twin, available, glass, bridge, false);
+    }
+
     public Tip(BlockPos pos, Direction direction, boolean twin, long available) {
       this(pos, direction, twin, available, 0, 0);
     }
 
     static Tip read(FriendlyByteBuf b) {
       return new Tip(
-          b.readBlockPos(), b.readEnum(Direction.class), b.readBoolean(), b.readVarLong(), b.readVarLong(), b.readVarLong());
+          b.readBlockPos(), b.readEnum(Direction.class), b.readBoolean(), b.readVarLong(),
+          b.readVarLong(), b.readVarLong(), b.readBoolean());
     }
 
     void write(FriendlyByteBuf b) {
@@ -125,6 +136,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
       b.writeVarLong(available);
       b.writeVarLong(glass);
       b.writeVarLong(bridge);
+      b.writeBoolean(existing);
     }
 
     public boolean allowed(int option) {
@@ -133,6 +145,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
 
     public Route route(int option) {
       if (option < 0 || option >= OPTIONS) throw new IllegalArgumentException("Invalid route");
+      if (existing && option < CROSSOVER) throw new IllegalArgumentException("Not a junction");
       if (option >= SPUR_LEFT) {
         int blocks = 8 * (1 + (option - SPUR_LEFT) % 4);
         return new Route(this, 16, direction, 0, false, option < SPUR_RIGHT ? -blocks : blocks);
@@ -210,6 +223,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
 
     BlockPos center(int i) {
       var mid = tip.pos.relative(tip.direction.getClockWise(), tip.twin ? 2 : 0);
+      if (tip.existing) return mid.relative(tip.direction, i - 8);
       if (turns() && i > pivot())
         return mid.relative(tip.direction, pivot()).relative(exit, i - pivot());
       return mid.relative(tip.direction, i).above(height(i));
@@ -236,6 +250,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
 
     public BlockPos rail(int i, int lane) {
       var start = tip.pos.relative(tip.direction.getClockWise(), lane);
+      if (tip.existing) return start.relative(tip.direction, i - 8);
       if (turns() && i > corner(lane))
         return start.relative(tip.direction, corner(lane)).relative(exit, i - corner(lane));
       return start.relative(tip.direction, i).above(height(i));
@@ -257,9 +272,15 @@ public final class SurveyMenu extends AbstractContainerMenu {
       return rail(8, tip.twin && spur > 0 ? 4 : 0).relative(branchDirection(), i);
     }
 
+    public BlockPos destination() {
+      if (tip.existing && crossover) return center(8);
+      return spur == 0 ? at(length) : branch(Math.abs(spur));
+    }
+
     public int cost(int ingredient) {
-      int units = ((tip.twin ? 2 : 1) * length + Math.abs(spur)) / 8;
-      if (crossover && ingredient == 2) return 48;
+      int main = tip.existing ? 0 : (tip.twin ? 2 : 1) * length;
+      int units = (main + Math.abs(spur) + (tip.existing && crossover ? 16 : 0)) / 8;
+      if (crossover && ingredient == 2) return main + 16;
       return units
           * switch (ingredient) {
             case 0 -> 2;
@@ -363,7 +384,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
   static void open(ServerPlayer p, BlockPos pos) {
     var history = SurveyLog.get(p.serverLevel()).at(pos);
     var focus = history.isEmpty() ? pos : history.getLast().pos;
-    var page = scan(p, pos, focus);
+    var page = scan(p, pos, focus, null);
     p.openMenu(
         new SimpleMenuProvider(
             (id, inv, who) -> new SurveyMenu(id, pos, page), Component.literal("Mine survey")),
@@ -373,7 +394,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
         });
   }
 
-  private static Snapshot scan(ServerPlayer p, BlockPos bench, BlockPos pos) {
+  private static Snapshot scan(ServerPlayer p, BlockPos bench, BlockPos pos, BlockPos selectedTrack) {
     var l = p.serverLevel();
     byte[] map = new byte[SIZE * SIZE];
     var raw = new ArrayList<Tip>();
@@ -395,9 +416,8 @@ public final class SurveyMenu extends AbstractContainerMenu {
                     : state.liquid() || !state.getFluidState().isEmpty()
                         ? (state.is(net.minecraft.world.level.block.Blocks.LAVA) ? LAVA : WATER)
                         : TunnelPlan.rock(state) ? ROCK : BUILT;
-        if (!rail || (state != track.east() && state != track.south())) continue;
-        Direction positive = state == track.east() ? Direction.EAST : Direction.SOUTH;
-        for (var d : new Direction[] {positive, positive.getOpposite()}) {
+        if (!rail || (state != track.east() && state != track.south() && !track.crossing(state))) continue;
+        for (var d : Direction.Plane.HORIZONTAL) {
           if (!end(l, at, d)) continue;
           // A twin line has one offer, anchored on the left track facing outward.
           if (end(l, at.relative(d.getCounterClockWise(), 4), d)) continue;
@@ -412,12 +432,17 @@ public final class SurveyMenu extends AbstractContainerMenu {
       if (raw.stream().noneMatch(v -> v.pos.equals(t.pos)) && !known(l, t)) raw.add(t);
     }
     raw.sort(Comparator.comparingDouble(t -> t.pos.distSqr(pos)));
+    // Only price the clicked stretch. A long line can have hundreds of possible junctions.
+    if (selectedTrack != null && onPage(pos, selectedTrack)) {
+      var junction = junctionAt(l, selectedTrack);
+      if (junction != null) raw.addFirst(junction);
+    }
     var tips = new ArrayList<Tip>();
     var problems = new LinkedHashMap<Integer, Problem>();
     for (var t : raw) {
       long mask = 0, glass = 0, bridge = 0;
-      boolean ready = known(l, t);
-      for (int i = 0; i < OPTIONS; i++) {
+      boolean ready = t.existing || known(l, t);
+      for (int i = t.existing ? CROSSOVER : 0; i < OPTIONS; i++) {
         if (i == CROSSOVER && (!t.twin || !MineTrack.get().narrow())) continue;
         var route = t.route(i);
         var plan = ready ? new TunnelPlan(l, route) : null;
@@ -427,10 +452,29 @@ public final class SurveyMenu extends AbstractContainerMenu {
         if (problem == null || problem.reason == Reason.BLOCK) mask |= 1L << i;
         if (problem != null) problems.put(tips.size() * OPTIONS + i, problem);
       }
-      tips.add(new Tip(t.pos, t.direction, t.twin, mask, glass, bridge));
+      tips.add(new Tip(t.pos, t.direction, t.twin, mask, glass, bridge, t.existing));
       if (tips.size() == MAX_TIPS) break;
     }
     return new Snapshot(pos, map, tips, problems, history);
+  }
+
+  private static boolean onPage(BlockPos center, BlockPos at) {
+    return center.getY() == at.getY() && Math.abs((long) center.getX() - at.getX()) <= R
+        && Math.abs((long) center.getZ() - at.getZ()) <= R;
+  }
+
+  // Use the same left rail for either click on a pair, facing east or south.
+  private static Tip junctionAt(ServerLevel l, BlockPos at) {
+    if (!loaded(l, at)) return null;
+    var track = MineTrack.get();
+    var state = l.getBlockState(at);
+    if (state != track.east() && state != track.south()) return null;
+    var d = state == track.east() ? Direction.EAST : Direction.SOUTH;
+    var left = at.relative(d.getCounterClockWise(), 4);
+    var right = at.relative(d.getClockWise(), 4);
+    boolean onRight = loaded(l, left) && l.getBlockState(left) == state;
+    boolean twin = onRight || loaded(l, right) && l.getBlockState(right) == state;
+    return new Tip(onRight ? left : at, d, twin, 0, 0, 0, true);
   }
 
   private static boolean known(ServerLevel l, Tip tip) {
@@ -443,6 +487,11 @@ public final class SurveyMenu extends AbstractContainerMenu {
   }
 
   private static boolean live(ServerLevel l, Tip t) {
+    if (t.existing) {
+      var current = junctionAt(l, t.pos);
+      return current != null && current.pos.equals(t.pos) && current.direction == t.direction
+          && current.twin == t.twin;
+    }
     if (!end(l, t.pos, t.direction)) return false;
     return t.twin == end(l, t.pos.relative(t.direction.getClockWise(), 4), t.direction)
         && !end(l, t.pos.relative(t.direction.getCounterClockWise(), 4), t.direction);
@@ -455,7 +504,12 @@ public final class SurveyMenu extends AbstractContainerMenu {
       if (action < 2 * BUILD && queued == null) clickMenuButton(p, action - BUILD);
       return;
     }
-    if (action < -1 || action >= tips.size() * OPTIONS) return;
+    if (action < SELECT_TRACK || action >= tips.size() * OPTIONS) return;
+    if (action == SELECT_TRACK) {
+      var at = new BlockPos(req.x(), req.y(), req.z());
+      if (!onPage(center, at) || map[(req.z() - center.getZ() + R) * SIZE
+          + req.x() - center.getX() + R] != TRACK) return;
+    }
     reader = p;
     queued = req;
     service();
@@ -483,7 +537,12 @@ public final class SurveyMenu extends AbstractContainerMenu {
         return;
       }
     }
-    var next = queued.action() < 0 ? constrain(queued.x(), queued.y(), queued.z()) : center;
+    if (queued.action() == SELECT_TRACK) {
+      selectedTrack = new BlockPos(queued.x(), queued.y(), queued.z());
+      if (junctionAt(l, selectedTrack) == null)
+        reader.displayClientMessage(Component.literal("Choose a straight, level track."), true);
+    }
+    var next = queued.action() == -1 ? constrain(queued.x(), queued.y(), queued.z()) : center;
     queued = null;
     center = next;
     refresh(l);
@@ -491,7 +550,8 @@ public final class SurveyMenu extends AbstractContainerMenu {
 
   private void refresh(ServerLevel l) {
     lastScan = l.getGameTime();
-    var page = scan(reader, bench, center);
+    if (selectedTrack != null && !onPage(center, selectedTrack)) selectedTrack = null;
+    var page = scan(reader, bench, center, selectedTrack);
     apply(revision + 1, page);
     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
         reader, new SurveyPackets.Page(containerId, revision, page));
@@ -525,7 +585,9 @@ public final class SurveyMenu extends AbstractContainerMenu {
     var rail = d.getAxis() == Direction.Axis.X ? track.east() : track.south();
     for (int k = 0; k < 3; k++) {
       var p = at.relative(d, -k);
-      if (!loaded(l, p) || l.getBlockState(p) != rail || !l.getBlockState(p.below()).isSolid())
+      if (!loaded(l, p)) return false;
+      var state = l.getBlockState(p);
+      if ((state != rail && !track.crossing(state)) || !l.getBlockState(p.below()).isSolid())
         return false;
     }
     var next = at.relative(d);
@@ -593,7 +655,9 @@ public final class SurveyMenu extends AbstractContainerMenu {
     else error = TunnelPlan.build(p, r);
     if (error == null) {
       SurveyLog.get(l).built(bench, r);
-      center = r.at(r.length());
+      selectedTrack = null;
+      if (!t.existing) center = r.at(r.length());
+      else if (!r.crossover()) center = r.destination();
     }
     // Keep the same screen and zoom. A new revision invalidates duplicate clicks.
     if (valid(p, bench)) {
@@ -603,7 +667,9 @@ public final class SurveyMenu extends AbstractContainerMenu {
     p.displayClientMessage(
         Component.literal(
             error == null
-                ? "Built " + (r.length + Math.abs(r.spur)) + " blocks to " + r.at(r.length).toShortString()
+                ? t.existing ? (r.crossover ? "Built crossover at " : "Built turn to ")
+                    + r.destination().toShortString()
+                    : "Built " + (r.length + Math.abs(r.spur)) + " blocks to " + r.at(r.length).toShortString()
                 : error),
         true);
     return error == null;

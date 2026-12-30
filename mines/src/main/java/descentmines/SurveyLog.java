@@ -22,14 +22,17 @@ final class SurveyLog extends SavedData {
   }
 
   void built(BlockPos bench, SurveyMenu.Route r) {
+    if (r.tip().existing() && r.crossover()) return;
     var history = ends.computeIfAbsent(bench, k -> new LinkedHashMap<>());
-    history.remove(r.tip().pos());
+    if (!r.tip().existing()) history.remove(r.tip().pos());
     if (r.spur() != 0) {
       var branch = r.branch(Math.abs(r.spur()));
       history.putLast(branch, new SurveyMenu.Tip(branch, r.branchDirection(), false, 0));
     }
-    var end = r.at(r.length());
-    history.putLast(end, new SurveyMenu.Tip(end, r.exit(), r.tip().twin(), 0));
+    if (!r.tip().existing()) {
+      var end = r.at(r.length());
+      history.putLast(end, new SurveyMenu.Tip(end, r.exit(), r.tip().twin(), 0));
+    }
     while (history.size() > 64) history.pollFirstEntry();
     setDirty();
   }

@@ -7,9 +7,12 @@ import descentmines.SurveyMenu.Reason;
 import descentmines.SurveyMenu.Route;
 import java.util.*;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.*;
 import net.minecraft.sounds.*;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
@@ -21,10 +24,15 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 
 /** Draw a complete section before changing the world. Only the server owns this plan. */
 final class TunnelPlan {
+  private static final TagKey<Block> CREATE_TRACKS =
+      TagKey.create(Registries.BLOCK, ResourceLocation.parse("create:tracks"));
   private final Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
   private static final int FLAGS =
       Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
   private final Route route;
+  private final Set<BlockPos> existingAnchors;
+  private final Set<BlockPos> curveEnds = new HashSet<>();
+  private final Set<BlockPos> crossings = new HashSet<>();
   final TrackStructures structures;
 
   // The Long Descent uses these as cave floors, seams and vegetation. Keep the
@@ -69,10 +77,38 @@ final class TunnelPlan {
     var tip = r.tip();
     Direction forward = tip.direction();
     int radius = tip.twin() ? 4 : 2;
-    Block brick = support(l, tip);
+    Block brick = tip.existing() ? POLISHED_BLACKSTONE_BRICKS : support(l, tip);
     var track = MineTrack.get();
     Map<BlockPos, BlockState> rails = new LinkedHashMap<>();
-    for (int i = 1; i <= r.length(); i++) {
+    if (track.narrow()) {
+      if (r.spur() != 0) {
+        curveEnds.add(r.branch(3));
+        for (int sign : new int[] {-1, 1}) curveEnds.add(r.branch(0).relative(forward, sign * 3));
+      }
+      if (r.crossover() || r.rise() != 0 || r.turns()) {
+        for (int lane = 0; lane <= (tip.twin() ? 4 : 0); lane += 4) {
+          curveEnds.add(r.rail(r.crossover() ? 4 : r.anchorIn(), lane));
+          curveEnds.add(r.rail(r.crossover() ? 12 : r.anchorOut(lane), lane));
+        }
+      }
+    }
+    // An existing line keeps its rails, floor, walls and fittings. Capture just the
+    // new curve anchors so permissions, occupied checks and rollback cover them too.
+    if (tip.existing() && track.narrow()) {
+      var anchor = MineCurve.anchor(forward.getAxis() == Direction.Axis.X ? track.east() : track.south());
+      if (r.crossover()) {
+        for (int lane : new int[] {0, 4}) {
+          rails.put(r.rail(4, lane), anchor);
+          rails.put(r.rail(12, lane), anchor);
+        }
+      } else {
+        rails.put(r.branch(0).relative(forward, -3), anchor);
+        rails.put(r.branch(0).relative(forward, 3), anchor);
+      }
+    }
+    existingAnchors = !tip.existing() ? Set.of() : track.narrow()
+        ? Set.copyOf(rails.keySet()) : Set.of(r.branch(0));
+    for (int i = 1; !tip.existing() && i <= r.length(); i++) {
       Direction d = r.heading(i);
       var side = d.getClockWise();
       boolean span = track.narrow() && r.rise() != 0 && i > 1 && i < r.rampEnd();
@@ -106,7 +142,7 @@ final class TunnelPlan {
             lane(center.offset(a, 0, b), brick, false, 5);
       }
     }
-    for (int off = 0; off <= (tip.twin() ? 4 : 0); off += 4) {
+    for (int off = 0; !tip.existing() && off <= (tip.twin() ? 4 : 0); off += 4) {
       for (int i = 1; i <= r.laneLength(off); i++) {
         if (track.narrow() && (r.turns() || r.rise() != 0)
             && i > r.anchorIn() && i < r.anchorOut(off)) continue;
@@ -174,9 +210,75 @@ final class TunnelPlan {
     return check(l, null);
   }
 
+  // Recheck the entire switch, including unchanged rails, immediately before payment.
+  private Problem checkJunction(ServerLevel l) {
+    var track = MineTrack.get();
+    var axis = route.tip().direction().getAxis();
+    var straight = axis == Direction.Axis.X ? track.east() : track.south();
+    int reach = route.crossover() ? 4 : track.narrow() ? 3 : 1;
+    for (int lane = 0; lane <= (route.tip().twin() ? 4 : 0); lane += 4) {
+      for (int i = 8 - reach; i <= 8 + reach; i++) {
+        var at = route.rail(i, lane);
+        if (!SurveyMenu.loaded(l, at)) return new Problem(Reason.UNLOADED, at);
+        var state = l.getBlockState(at);
+        if (state != straight)
+          return new Problem(state.is(straight.getBlock()) ? Reason.JUNCTION : Reason.STRAIGHT, at);
+      }
+    }
+    return null;
+  }
+
+  // Merge before checking permissions. The tunnel cut also touches the approach
+  // rails and sometimes plans a solid support post in their headroom.
+  private Problem mergeTracks(ServerLevel l) {
+    var track = MineTrack.get();
+    var rail = track.east().getBlock();
+    for (var entry : blocks.entrySet()) {
+      var at = entry.getKey();
+      if (existingAnchors.contains(at)) continue;
+      var chunk = l.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
+      if (chunk == null) return new Problem(Reason.UNLOADED, at);
+      var old = chunk.getBlockState(at);
+      if (old.isAir() || !(old.is(rail) || old.is(BlockTags.RAILS) || old.is(CREATE_TRACKS))) continue;
+      var next = entry.getValue();
+      if (next.is(rail)) {
+        if (old == next) continue;
+        if (curveEnds.contains(at)) return new Problem(Reason.JUNCTION, at);
+        if (track.crossing(old)) {
+          entry.setValue(old);
+          continue;
+        }
+        if (!track.narrow() || !(old == track.east() && next == track.south()
+            || old == track.south() && next == track.east()))
+          return new Problem(Reason.JUNCTION, at);
+        var diamond = MineCurve.cross(l, at, old, next);
+        if (!track.crossing(diamond)) return new Problem(Reason.JUNCTION, at);
+        entry.setValue(diamond);
+        crossings.add(at);
+      } else {
+        // Never bury a line under a grade or cut through a curve's open span.
+        if (at.getY() != route.tip().pos().getY() || route.rise() != 0)
+          return new Problem(Reason.JUNCTION, at);
+        entry.setValue(old);
+        for (int h = 1; h <= 4; h++) {
+          var above = at.above(h);
+          var planned = blocks.get(above);
+          if (planned != null && !planned.isAir()) blocks.replace(above, AIR.defaultBlockState());
+        }
+      }
+    }
+    return null;
+  }
+
   private Problem check(ServerLevel l, ServerPlayer player) {
     Problem warning = null;
     var tip = route.tip();
+    if (tip.existing()) {
+      var issue = checkJunction(l);
+      if (issue != null) return issue;
+    }
+    var conflict = mergeTracks(l);
+    if (conflict != null) return conflict;
     for (var e : blocks.entrySet()) {
       var at = e.getKey();
       if (l.isOutsideBuildHeight(at) || !l.getWorldBorder().isWithinBounds(at))
@@ -185,7 +287,9 @@ final class TunnelPlan {
       if (player != null && !l.mayInteract(player, at))
         return new Problem(Reason.PROTECTED, at);
       var old = l.getBlockState(at);
+      boolean anchor = existingAnchors.contains(at) || crossings.contains(at);
       if (old == e.getValue()) continue;
+      if (old.is(SurveyBench.BLOCK.get())) return new Problem(Reason.BENCH, at);
       // Keep the first matching plank floor and ignore ordinary end caps in the warning.
       boolean first =
           at.get(tip.direction().getAxis())
@@ -194,7 +298,7 @@ final class TunnelPlan {
         e.setValue(old);
         continue;
       }
-      if (player == null && warning == null && (old.hasBlockEntity()
+      if (player == null && !anchor && warning == null && (old.hasBlockEntity()
           || !old.getFluidState().isEmpty()
           || old.getDestroySpeed(l, at) < 0
           || !(old.isAir() || rock(old) || first && cap(old))))

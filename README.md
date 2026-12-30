@@ -1,6 +1,6 @@
-![Abandoned Mines](docs/banner.png)
+![Create: Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.4.0-beta.2.1
+# Create: Abandoned Mines 1.4.0-beta.3
 
 An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
@@ -10,9 +10,13 @@ An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-
 
 ## Compatibility
 
-Abandoned Mines requires **Terra Profunda 4.0.0 or The Long Descent 3.9.x**. Use the same terrain and companion versions on the server and clients. The mod ID remains `descent_mines`.
+Create: Abandoned Mines requires **Terra Profunda 4.0.x or The Long Descent 3.9.x**. Use the same terrain and companion versions on the server and clients. The mod ID remains `descent_mines`.
 
-Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.4.0-beta.2.1 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. On the server and every client, replace the previous companion JAR (including older `abandoned-mines-` or `descent-mines-` files) with `create-abandoned-mines-1.21.1-1.4.0-beta.3.jar`. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+
+## Creative inventory
+
+Open the **Create: Abandoned Mines** tab using the Mine Survey Bench icon. The bench is currently the only active item unique to this mod.
 
 ## Ore wagons and loading stations
 
@@ -86,6 +90,8 @@ The default surface block with Create is `create:track`. The narrow track in the
 
 ## Mine Survey Bench
 
+Survey benches are permanent once placed, including in Creative. Right-click to use one. Mining, explosions, pistons and railway construction cannot remove it. If a route crosses a bench, the planner marks its location and stops before spending materials. An operator can still remove a misplaced bench with `/setblock <x> <y> <z> air`.
+
 New main lines reach 48 blocks each way from the bottom station. Each side keeps a branch and its short spur. Copper Crown has two parallel lines. Previously generated tunnels stay in place.
 
 Look beside the bottom landing for the copper-trimmed table with a map on top. You can also craft one. Across the top row place paper, a compass and paper. Across the middle place an iron ingot, a crafting table and an iron ingot. Put one copper ingot in the bottom center.
@@ -97,7 +103,15 @@ Look beside the bottom landing for the copper-trimmed table with a map on top. Y
 5. Each eight blocks of one track costs **2 iron ingots, 4 planks and 8 rails**. The preview counts the main line and spur together. A crossover costs 8 iron, 16 planks and 48 narrow tracks including the diagonals. Creative is free.
 6. Click **Survey route** if the route needs to load. Check the map and price before clicking **Build shaft**. The map follows the new end at the same zoom and keeps your last order selected. Click Build again to repeat. **Ends** or the End key cycles through up to 64 saved ends per bench, including those at other elevations.
 
-**Building can destroy player builds, inventories, machinery, existing tracks and bedrock.** A gold marker warns of the first unusual block in the cut. Keep people and trains clear. The server checks permissions, world boundaries, occupied placements, materials and live rail ends before construction.
+### Junctions on existing track
+
+Click a straight section of gold track on the map, away from the square end markers. Zoom in to select an exact block. The **Existing Track** controls show the heading used for left and right. Select **Build junction** to confirm.
+
+- **Turn left** and **Turn right** add an 8, 16, 24 or 32 block side line. On twin track the turn starts on the outside rail. Narrow gauge uses two curves so trains can enter from either direction. Leave three straight blocks on either side of the turn. Vanilla rails use a lever. Only the new side line costs materials, and its end is saved.
+- **X crossover** connects two parallel narrow tracks four blocks apart. Click either track halfway along nine clear, level blocks. Both straight paths remain. Adding the diagonals costs 4 iron ingots, 8 planks and 16 narrow tracks. The map stays in place.
+- **Automatic crossings** appear when you build a level line straight across compatible narrow track at the same height. Each intersection uses Create's diamond crossing. Trains continue straight on their own line. Vanilla rails, incompatible gauges and curve anchors cannot share that crossing, so the planner stops before taking materials.
+
+**Building can destroy player builds, inventories, machinery and bedrock.** A gold marker warns of the first unusual block in the cut. Keep people and trains clear. The server checks permissions, world boundaries, occupied placements, materials and live track before construction.
 
 Wet sections automatically receive glass roofs with glowstone along the center and seals at exposed water faces. Three or more open blocks below the bed trigger masonry arches and crossbeams. Paired piers reach solid ground up to 128 blocks below track level. Deeper spans use the arch alone. These features are included in the displayed cost.
 
@@ -131,7 +145,7 @@ Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/abandoned-mines-1.21.1-1.4.0-beta.2.1.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/create-abandoned-mines-1.21.1-1.4.0-beta.3.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
 
 
 The standalone regression check in `tools/RouteTest.java` uses the built mod and mapped server libraries on the Java classpath. Compile it with `javac --release 21 -proc:none -cp "$CP" -d build/tests tools/RouteTest.java` and run `java -cp "build/tests:$CP" descentmines.RouteTest`. Put the patched server JAR first in `CP`. The test covers the route options, twin end geometry, spur costs, bookmarks, packet masks and saved elevations.

@@ -1,4 +1,5 @@
 {
+  "itemGroup.descent_mines.mines": "Create: Abandoned Mines",
   "entity.descent_mines.mine_lift": "Mine Lift",
   "block.descent_mines.survey_bench": "Mine Survey Bench",
   "block.descent_mines.ore_station": "Ore Transfer Station",

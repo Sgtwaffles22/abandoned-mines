@@ -48,7 +48,7 @@ public final class SurveyPackets {
   }
 
   static void register(RegisterPayloadHandlersEvent event) {
-    var r = event.registrar("2");
+    var r = event.registrar("3");
     r.playToServer(
         Request.TYPE,
         Request.CODEC,

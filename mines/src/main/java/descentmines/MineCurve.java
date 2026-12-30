@@ -39,6 +39,16 @@ final class MineCurve {
     return Vec3.atBottomCenterOf(p).add(tangent.scale(.5));
   }
 
+  static BlockState anchor(BlockState state) {
+    var turn = (BooleanProperty) state.getBlock().getStateDefinition().getProperty("turn");
+    return state.setValue(turn, true);
+  }
+
+  static BlockState cross(ServerLevel level, BlockPos pos, BlockState existing, BlockState added) {
+    var track = (com.simibubi.create.content.trains.track.ITrackBlock) existing.getBlock();
+    return track.overlay(level, pos, existing, added);
+  }
+
   // Do not load another chunk or call live train graph code in a worldgen worker.
   // Each endpoint knows the full curve, with one primary for rendering and drops.
   @SuppressWarnings("unchecked")
@@ -46,8 +56,8 @@ final class MineCurve {
       LevelAccessor world, BlockPos here, BlockPos there, Vec3 axis, Vec3 other, boolean primary) {
     var state = world.getBlockState(here);
     if (state.getBlock() != MineTrack.get().east().getBlock()) return;
-    var turn = (BooleanProperty) state.getBlock().getStateDefinition().getProperty("turn");
-    if (!state.getValue(turn)) world.setBlock(here, state.setValue(turn, true), 2);
+    var anchor = anchor(state);
+    if (state != anchor) world.setBlock(here, anchor, 2);
     BlockEntity tile = world.getBlockEntity(here);
     if (tile == null) throw new IllegalStateException("Missing curve anchor at " + here);
     try {

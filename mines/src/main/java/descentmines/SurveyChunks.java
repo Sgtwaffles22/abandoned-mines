@@ -18,7 +18,7 @@ final class SurveyChunks {
     this.level = level;
     started = level.getGameTime();
     var tip = route.tip();
-    for (int i = -7; i <= route.length(); i++) {
+    for (int i = tip.existing() ? 4 : -7; i <= (tip.existing() ? 12 : route.length()); i++) {
       var at = i < 0 ? tip.pos().relative(tip.direction(), i) : route.at(i);
       var side = route.heading(i).getClockWise();
       for (int j = -3; j <= (tip.twin() ? 7 : 3); j++) add(at.relative(side, j));

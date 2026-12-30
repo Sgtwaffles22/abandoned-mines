@@ -5,13 +5,20 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 public final class SurveyBench extends Block {
@@ -31,10 +38,36 @@ public final class SurveyBench extends Block {
     BLOCKS.register(bus);
     ITEMS.register(bus);
     SurveyMenu.register(bus);
+    NeoForge.EVENT_BUS.addListener(SurveyBench::protectBench);
   }
 
   private SurveyBench() {
-    super(Properties.ofFullCopy(Blocks.CARTOGRAPHY_TABLE).noOcclusion());
+    super(Properties.ofFullCopy(Blocks.CARTOGRAPHY_TABLE)
+        .strength(-1.0F, 3600000.0F)
+        .pushReaction(PushReaction.BLOCK)
+        .noLootTable()
+        .noOcclusion());
+  }
+
+  private static void protectBench(BlockEvent.BreakEvent event) {
+    if (event.getState().is(BLOCK.get())) event.setCanceled(true);
+  }
+
+  // Creative bypasses hardness and predicts block removal before the server responds.
+  @Override
+  public boolean onDestroyedByPlayer(
+      BlockState state, Level level, BlockPos pos, Player player, boolean harvest, FluidState fluid) {
+    return false;
+  }
+
+  @Override
+  public boolean canEntityDestroy(BlockState state, BlockGetter level, BlockPos pos, Entity entity) {
+    return false;
+  }
+
+  @Override
+  public void onBlockExploded(BlockState state, Level level, BlockPos pos, Explosion explosion) {
+    // Keep the bench even if a mod explicitly includes it in the blast.
   }
 
   @Override
