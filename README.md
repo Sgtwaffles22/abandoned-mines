@@ -1,18 +1,18 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.4.0-beta.2
+# Abandoned Mines 1.4.0-beta.2.1
 
-An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
+An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
 **Minecraft Java 1.21.1 · NeoForge 21.1.269 · Java 21**
 
-[Companion releases](https://github.com/Sgtwaffles22/abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/abandoned-mines/issues)
+[Companion releases](https://github.com/Sgtwaffles22/create-abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/create-abandoned-mines/issues)
 
 ## Compatibility
 
-Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with The Long Descent 3.9.5.
+Abandoned Mines requires **Terra Profunda 4.0.0 or The Long Descent 3.9.x**. Use the same terrain and companion versions on the server and clients. The mod ID remains `descent_mines`.
 
-Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.4.0-beta.2 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. Replace the previous companion with 1.4.0-beta.2.1 on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
 ## Ore wagons and loading stations
 
@@ -131,7 +131,7 @@ Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoFor
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/abandoned-mines-1.21.1-1.4.0-beta.2.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/abandoned-mines-1.21.1-1.4.0-beta.2.1.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
 
 
 The standalone regression check in `tools/RouteTest.java` uses the built mod and mapped server libraries on the Java classpath. Compile it with `javac --release 21 -proc:none -cp "$CP" -d build/tests tools/RouteTest.java` and run `java -cp "build/tests:$CP" descentmines.RouteTest`. Put the patched server JAR first in `CP`. The test covers the route options, twin end geometry, spur costs, bookmarks, packet masks and saved elevations.

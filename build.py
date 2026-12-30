@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 VERSION = '21.1.269'
 OUT = ROOT / 'build'
-NAME = 'abandoned-mines-1.21.1-1.4.0-beta.2.jar'
+NAME = 'abandoned-mines-1.21.1-1.4.0-beta.2.1.jar'
 
 
 def main():

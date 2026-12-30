@@ -241,7 +241,7 @@ public final class MineWorks {
   private static int locate(CommandSourceStack src, Kind kind) {
     var l = src.getLevel();
     if (!Gates.active(l) || !l.structureManager().shouldGenerateStructures()) {
-      src.sendFailure(Component.literal("Use a Long Descent Overworld with structures enabled."));
+      src.sendFailure(Component.literal("Use a deep Overworld with structures enabled."));
       return 0;
     }
     var p = BlockPos.containing(src.getPosition());
