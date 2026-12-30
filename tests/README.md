@@ -16,9 +16,13 @@ The test checks both pillars and the full overhead span of a main tunnel, a conn
 
 Compile `testmod/BenchTest.java` with the other server fixtures. Call `BenchTest.run(level, site, player)` with a simulated survival player in a disposable seed 0 Hadal world at each of the three fresh mines after the usual train and lift checks. The fixture clears this player's inventory, temporarily installs natural cave blocks, a barrel, water, bedrock and an iron block in the proposed cut, and builds a real extension. It checks the endpoint cap, rejects invalid clicks, missing materials and a newly blocked route, verifies exact payment across mixed planks, rejects repeat orders and cancelled placements and checks the new track and its eligibility for further construction. Run both with and without Create and Steam ’n’ Rails.
 
+# Terrain compatibility
+
+The build runs the release check on the staged JAR before replacing the output. It requires exactly one mandatory terrain dependency on both sides with the range `[3.9.0,4.0.0)`. Keep the stable lower bound and open patch compatibility when updating the companion. Check a new terrain build by starting the client and a disposable server with matching versions.
+
 # Dedicated server rail guard regression
 
-Run `python3 tests/check_release.py build/descent-mines-1.21.1-1.3.2-local.392.jar` with Python 3.11 or newer. Supply `--startup path/to/log` for each startup and clean shutdown log. The optional `--exploration path/to/log` expects a joined client, all three guard counters and three TPS reports as described in [the server test notes](../docs/RAIL-GUARD.md#checking-a-server).
+Run `python3 tests/check_release.py build/descent-mines-1.21.1-1.3.3.jar` with Python 3.11 or newer. Supply `--startup path/to/log` for each startup and clean shutdown log. The optional `--exploration path/to/log` expects a joined client, all three guard counters and three TPS reports as described in [the server test notes](../docs/RAIL-GUARD.md#checking-a-server).
 
 On a disposable NeoForge server with Create 6.0.10 and Steam ’n’ Rails 1.8.2, compile `testmod/RailGuardTest.java` with the bench test. Call `RailGuardTest.run(level, site, player)` after the bench test at each site on the server thread. It checks the old reach in both directions, confirms the one-update budget, and builds a second rail line above Pine Hollow to test a curve outside the generated mine. It also checks that a nearby ordinary rail retains its normal tick.
 

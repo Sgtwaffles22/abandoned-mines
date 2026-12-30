@@ -3,7 +3,7 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="descent_mines"
-version="1.3.2-local.392"
+version="1.3.3"
 displayName="The Long Descent – Abandoned Mines"
 description="Industrial ruins, repairable mine lifts and procedural deep rail galleries."
 [[mixins]]
@@ -11,7 +11,8 @@ config="descent_mines.mixins.json"
 [[dependencies.descent_mines]]
 modId="descent"
 type="required"
-versionRange="[3.9.0-alpha.11,3.9.0-alpha.12),[3.9.0-alpha.13],[3.9.0],[3.9.1],[3.9.2]"
+# Keep a stable minimum and allow later 3.x releases without a new companion per patch.
+versionRange="[3.9.0,4.0.0)"
 ordering="AFTER"
 side="BOTH"
 [[dependencies.descent_mines]]
@@ -30,5 +31,5 @@ side="BOTH"
 modId="doodles_mine_guard"
 type="incompatible"
 versionRange="[0,)"
-reason="Remove Doodles Mine Guard. Abandoned Mines 1.3.2 includes the rail fix."
+reason="Remove Doodles Mine Guard. Abandoned Mines 1.3.3 includes the rail fix."
 side="BOTH"

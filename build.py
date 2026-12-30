@@ -5,13 +5,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 VERSION = '21.1.269'
 OUT = ROOT / 'build'
-NAME = 'descent-mines-1.21.1-1.3.2-local.392.jar'
+NAME = 'descent-mines-1.21.1-1.3.3.jar'
 
 
 def main():
@@ -59,6 +60,8 @@ def main():
                         json.loads(path.read_text(encoding='utf-8'))
                     entry = zipfile.ZipInfo(path.relative_to(classes).as_posix())
                     jar.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
+        # Validate the packaged metadata before replacing a known good build.
+        subprocess.run([sys.executable, ROOT / 'tests/check_release.py', work / NAME], check=True)
         (work / NAME).replace(OUT / NAME)
     print(OUT / NAME)
 

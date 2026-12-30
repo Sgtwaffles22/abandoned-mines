@@ -1,6 +1,6 @@
 ![Abandoned Mines](docs/banner.png)
 
-# Abandoned Mines 1.3.2-local.392
+# Abandoned Mines 1.3.3
 
 An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-long-descent). Explore abandoned headframes, repair their hoists and ride down to long rail galleries.
 
@@ -10,11 +10,15 @@ An optional companion to [The Long Descent](https://github.com/Sgtwaffles22/the-
 
 ## Compatibility
 
-This compatibility release adds support for [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.2). It keeps all gameplay and assets from Abandoned Mines 1.3.2 and also works with [The Long Descent 3.9.1](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.1), 3.9.0, 3.9.0-alpha.11 or 3.9.0-alpha.13. The alpha.12 experiment includes mines and remains excluded.
+Abandoned Mines requires **The Long Descent 3.9.0 or a later 3.x release**. Use the same terrain and companion versions on the server and clients. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/the-long-descent/releases/tag/v3.9.2).
 
-[Download Abandoned Mines 1.3.2-local.392](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.2-local.392/descent-mines-1.21.1-1.3.2-local.392.jar). Close Minecraft, stop the server and back up your world. Replace the previous companion on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+[Download Abandoned Mines 1.3.3](https://github.com/Sgtwaffles22/abandoned-mines/releases/download/v1.3.3/descent-mines-1.21.1-1.3.3.jar). Close Minecraft, stop the server and back up your world. Replace the previous companion on the server and every client. Keep one matching terrain JAR installed. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
-## New in 1.3.2
+## New in 1.3.3
+
+NeoForge now accepts later 3.x terrain updates without a separate compatibility build for each patch. The terrain requirement starts at stable 3.9.0. Gameplay and assets are unchanged from 1.3.2.
+
+## Mine features
 
 - Zoom and pan the [Mine Survey Bench map](#mine-survey-bench). Fungal terrain is diggable. If a route is blocked, check the marked location.
 - Ride the elevator from the spot where you boarded. When the gate opens, walk out or choose the next floor.
@@ -89,10 +93,10 @@ Each control stand sits over a small narrow-gauge bogey, one block in from the e
 
 ## Building the companion
 
-Use Python 3.10 or newer and a JDK with Java 21 support. Supply the local NeoForge 21.1.269 server libraries directory, the 3.9.2 terrain JAR, the mapped Minecraft 1.21.1 client JAR, the NeoForge 21.1.269 client patch JAR and the Create 6.0.10 mod JAR in that order.
+Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoForge 21.1.269 server libraries directory, a supported terrain JAR, the mapped Minecraft 1.21.1 client JAR, the NeoForge 21.1.269 client patch JAR and the Create 6.0.10 mod JAR in that order.
 
 ```sh
 python3 build.py "$LIBRARIES" "$TERRAIN" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
 ```
 
-The build writes only `build/descent-mines-1.21.1-1.3.2-local.392.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.
+The build writes only `build/descent-mines-1.21.1-1.3.3.jar`. Create is a compile dependency for the optional train bridge. The build keeps all dependency JARs and compile-only annotations out of the mod. Run `java tools/LiftTextures.java` from this directory to regenerate the lift texture sheets.

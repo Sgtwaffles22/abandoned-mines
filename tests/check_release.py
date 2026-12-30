@@ -24,6 +24,11 @@ def check_package(path):
         require([m["modId"] for m in meta["mods"]] == ["descent_mines"], "Unexpected mod ID")
         version = meta["mods"][0]["version"]
         require(path.name == f"descent-mines-1.21.1-{version}.jar", "Version mismatch")
+        terrain = [d for d in meta["dependencies"]["descent_mines"] if d["modId"] == "descent"]
+        require(len(terrain) == 1 and terrain[0]["type"] == "required"
+                and terrain[0].get("side") == "BOTH"
+                and terrain[0].get("versionRange") == "[3.9.0,4.0.0)",
+                "Expected a single terrain dependency starting at stable 3.9.0 for all 3.x updates")
         deps = {d["modId"]: d["type"] for d in meta["dependencies"]["descent_mines"]}
         require(deps.get("doodles_mine_guard") == "incompatible", "Missing legacy conflict")
         require(deps.get("create") != "required", "Create must remain optional")
