@@ -35,18 +35,18 @@ public final class LiftMenu extends AbstractContainerMenu {
     super(TYPE.get(), id);
     this.cageId = cageId;
     this.here = here;
-    if (levels.length != 5) throw new IllegalArgumentException("Expected five landings");
+    if (levels.length != 2 && levels.length != 5 || here < 0 || here >= levels.length) throw new IllegalArgumentException("Invalid landings");
     stops = levels.clone();
   }
 
-  static void open(ServerPlayer p, MineWorks.Site s, MineLift car, int here) {
+  static void open(ServerPlayer p, MineWorks.Site s, MineLift car, int here, int[] stops) {
     p.openMenu(
         new SimpleMenuProvider(
-            (id, inv, who) -> new LiftMenu(id, car.getId(), s.levels(), here),
+            (id, inv, who) -> new LiftMenu(id, car.getId(), stops, here),
             Component.literal(s.kind().name)),
         buf -> {
           buf.writeVarInt(car.getId());
-          buf.writeVarIntArray(s.levels());
+          buf.writeVarIntArray(stops);
           buf.writeInt(here);
         });
   }

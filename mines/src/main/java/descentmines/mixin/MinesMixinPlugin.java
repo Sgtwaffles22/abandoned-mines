@@ -30,6 +30,10 @@ public final class MinesMixinPlugin implements IMixinConfigPlugin {
 
   @Override
   public boolean shouldApplyMixin(String target, String mixin) {
+    if (mixin.endsWith(".PonySwitch") || mixin.endsWith(".StationDrill")) return LoadingModList.get().getModFileById("create") != null
+        && LoadingModList.get().getModFileById("railways") != null;
+    if (mixin.endsWith(".GirderControls") || mixin.endsWith(".DriveStructure") || mixin.endsWith(".DriveAnimation")
+        || mixin.endsWith(".GirderPinion") || mixin.endsWith(".PonyConductor")) return LoadingModList.get().getModFileById("create") != null;
     return guard || !(mixin.endsWith(".TrackTick") || mixin.endsWith(".TrackRead"));
   }
 

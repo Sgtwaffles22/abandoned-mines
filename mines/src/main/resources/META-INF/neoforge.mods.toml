@@ -3,18 +3,11 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="descent_mines"
-version="1.4.0-beta.3"
+version="1.4.0-beta.12.6"
 displayName="Create: Abandoned Mines"
 description="Industrial ruins, repairable mine lifts and procedural deep rail galleries."
 [[mixins]]
 config="descent_mines.mixins.json"
-[[dependencies.descent_mines]]
-modId="descent"
-type="required"
-# Allow compatible terrain patches in both 3.9.x and 4.0.x.
-versionRange="[3.9.0,4.1.0)"
-ordering="AFTER"
-side="BOTH"
 [[dependencies.descent_mines]]
 modId="neoforge"
 type="required"

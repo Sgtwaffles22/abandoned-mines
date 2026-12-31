@@ -39,6 +39,11 @@ final class MineCurve {
     return Vec3.atBottomCenterOf(p).add(tangent.scale(.5));
   }
 
+  static BlockState straight(BlockState state) {
+    var turn = (BooleanProperty) state.getBlock().getStateDefinition().getProperty("turn");
+    return state.setValue(turn, false);
+  }
+
   static BlockState anchor(BlockState state) {
     var turn = (BooleanProperty) state.getBlock().getStateDefinition().getProperty("turn");
     return state.setValue(turn, true);

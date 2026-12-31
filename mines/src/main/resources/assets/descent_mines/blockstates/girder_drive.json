@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "descent_mines:block/girder_drive",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "descent_mines:block/girder_drive",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "descent_mines:block/girder_drive",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "descent_mines:block/girder_drive",
+      "y": 270
+    }
+  }
+}

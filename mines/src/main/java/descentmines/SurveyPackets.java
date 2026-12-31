@@ -31,7 +31,8 @@ public final class SurveyPackets {
     }
   }
 
-  record Page(int menu, int revision, SurveyMenu.Snapshot survey) implements CustomPacketPayload {
+  record Page(int menu, int revision, SurveyMenu.Snapshot survey, String message, boolean failed)
+      implements CustomPacketPayload {
     static final Type<Page> TYPE = new Type<>(ResourceLocation.parse("descent_mines:survey_page"));
     static final StreamCodec<FriendlyByteBuf, Page> CODEC =
         StreamCodec.of(
@@ -39,8 +40,11 @@ public final class SurveyPackets {
               b.writeVarInt(p.menu);
               b.writeVarInt(p.revision);
               p.survey.write(b);
+              b.writeUtf(p.message, 256);
+              b.writeBoolean(p.failed);
             },
-            b -> new Page(b.readVarInt(), b.readVarInt(), SurveyMenu.Snapshot.read(b)));
+            b -> new Page(b.readVarInt(), b.readVarInt(), SurveyMenu.Snapshot.read(b),
+                b.readUtf(256), b.readBoolean()));
 
     public Type<Page> type() {
       return TYPE;
@@ -48,7 +52,13 @@ public final class SurveyPackets {
   }
 
   static void register(RegisterPayloadHandlersEvent event) {
-    var r = event.registrar("3");
+    var r = event.registrar("12");
+    PlanPackets.register(r);
+    HaulMenu.register(r);
+    RailTraffic.register(r);
+    DispatchMenu.register(r);
+    LineMenu.register(r);
+    MiningMenu.register(r);
     r.playToServer(
         Request.TYPE,
         Request.CODEC,
@@ -62,8 +72,11 @@ public final class SurveyPackets {
         Page.TYPE,
         Page.CODEC,
         (msg, ctx) -> {
-          if (ctx.player().containerMenu instanceof SurveyMenu m && m.containerId == msg.menu)
+          if (ctx.player().containerMenu instanceof SurveyMenu m && m.containerId == msg.menu) {
             m.apply(msg.revision, msg.survey);
+            m.message = msg.message;
+            m.failed = msg.failed;
+          }
         });
   }
 }

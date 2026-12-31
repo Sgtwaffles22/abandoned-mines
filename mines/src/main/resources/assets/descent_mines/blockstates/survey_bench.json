@@ -1,7 +1,1 @@
-{
-  "variants": {
-    "": {
-      "model": "descent_mines:block/survey_bench"
-    }
-  }
-}
+{"variants": {"": {"model": "minecraft:block/cartography_table"}}}

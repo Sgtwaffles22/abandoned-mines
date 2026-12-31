@@ -1,4 +1,4 @@
-"""Compile Create: Abandoned Mines against an existing terrain JAR without rebuilding the core."""
+"""Compile Create: Abandoned Mines for NeoForge 1.21.1."""
 import argparse
 import json
 import os
@@ -19,13 +19,13 @@ NAME = f'create-abandoned-mines-1.21.1-{MOD_VERSION}.jar'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ['libraries', 'terrain', 'client', 'patched_client', 'create']:
+    for arg in ['libraries', 'client', 'patched_client', 'create']:
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
     libs = args.libraries.resolve()
     neo = libs / 'net/neoforged/neoforge' / VERSION
     server = neo / f'neoforge-{VERSION}-server.jar'
-    cp = [args.terrain, server]
+    cp = [server]
     cp.extend(sorted(p for p in libs.rglob('*.jar') if p != server
                      and not p.name.endswith('fatjar.jar') and p.name != 'server-1.21.1.jar'))
     cp.extend([args.patched_client, args.client, args.create])

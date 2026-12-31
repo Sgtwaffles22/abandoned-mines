@@ -1,10 +1,10 @@
 package descentmines;
 
+import static descentmines.MineEquipment.stock;
 import static net.minecraft.commands.Commands.literal;
 import static net.minecraft.world.level.block.Blocks.*;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import descent.*;
 import java.util.*;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.*;
@@ -97,11 +97,28 @@ public final class MineWorks {
       return legacy ? oldExtent(2) : STARTER + 1;
     }
 
-    public int[] levels() {
+    public int[] levels() { return new int[]{top,bottom}; }
+
+    int[] previousLevels() {
       if (legacy) return new int[] {top, -250, -500, -750, bottom};
       int drop = top - bottom;
       return new int[] {top, top - drop / 4, top - drop / 2, top - 3 * drop / 4, bottom};
     }
+
+    public BlockPos bench() { return at(-2, top, 7); }
+
+    int surveyX() { return 9 * freightSide(); }
+    public BlockPos surveyBench() { return at(surveyX(), bottom, -5); }
+
+    // One service climb for both lifts. The back of the building is local -Z.
+    public int ladderX() { return 7 * freightSide(); }
+    int ladderSteps() { return Math.ceilDiv(top - bottom, SERVICE_SLICE); }
+
+    public int freightSide() { return kind == Kind.FLOOD ? 1 : -1; }
+
+    // Keep the five-block outer lining inside the 23-block decoration limit
+    // even when the freight wing is rotated onto the positive chunk edge.
+    public int freightCenter() { return (MineEquipment.AVAILABLE ? 18 : 20) * freightSide(); }
 
     public int damage() {
       int roll = (int) ((salt >>> 17) % 100);
@@ -132,7 +149,7 @@ public final class MineWorks {
   private static final Map<ServerLevel, Map<Long, Optional<Site>>> CACHE = new WeakHashMap<>();
 
   public static Site site(ServerLevel l, int tx, int tz) {
-    if (!Gates.active(l)) return null;
+    if (!Level.OVERWORLD.equals(l.dimension())) return null;
     var c = candidate(l.getSeed(), tx, tz);
     Map<Long, Optional<Site>> map;
     synchronized (CACHE) {
@@ -157,18 +174,21 @@ public final class MineWorks {
     if (!Level.OVERWORLD.equals(level.dimension()) || pos.getY() > 281 - 64) return false;
     int tx = Math.floorDiv(pos.getX(), TILE * 16);
     int tz = Math.floorDiv(pos.getZ(), TILE * 16);
-    for (int d = -2; d <= 2; d++) {
+    // Only the original deep worlds can contain the old multi-tile galleries.
+    boolean historical = TerrainCompat.isDeep(level.getChunkSource().getGenerator().getBiomeSource());
+    int radius = historical ? 2 : 0;
+    for (int d = -radius; d <= radius; d++) {
       for (int axis = 0; axis < (d == 0 ? 1 : 2); axis++) {
         int i = axis == 0 ? tx + d : tx, j = axis == 0 ? tz : tz + d;
         var c = candidate(level.getSeed(), i, j);
         int dx = Math.abs(pos.getX() - c.x), dz = Math.abs(pos.getZ() - c.z);
-        if (Math.min(dx, dz) > 128 || Math.max(dx, dz) > 2561 + 24) continue;
+        if (Math.min(dx, dz) > 128 || Math.max(dx, dz) > (historical ? 2561 + 24 : 128)) continue;
         Site s = site(level, i, j);
         if (s == null || s.bottom() != pos.getY()) continue;
         var local = s.local(pos);
         if (Math.abs(local.getZ()) <= 128
-            && local.getX() >= -s.oldExtent(1) - 24
-            && local.getX() <= s.oldExtent(2) + 24) return true;
+            && local.getX() >= -(historical ? s.oldExtent(1) : s.west()) - 24
+            && local.getX() <= (historical ? s.oldExtent(2) : s.east()) + 24) return true;
       }
     }
     return false;
@@ -176,18 +196,17 @@ public final class MineWorks {
 
   private static Site survey(ServerLevel l, Candidate c) {
     var gen = l.getChunkSource().getGenerator();
-    var profile = (Strata) gen.getBiomeSource();
+    var profile = gen.getBiomeSource();
     var random = l.getChunkSource().randomState();
     var sampler = random.sampler();
     var biome = profile.getNoiseBiome(c.x >> 2, 20, c.z >> 2, sampler);
     if (biome.is(BiomeTags.IS_OCEAN)
         || biome.is(BiomeTags.IS_RIVER)
         || biome.is(BiomeTags.IS_BEACH)) return null;
-    if (profile.hadal
-        && HadalOcean.overlaps(sampler, c.x - 16, c.z - 16, c.x + 16, c.z + 16, 54, profile))
+    if (TerrainCompat.submerged(profile, sampler, c.x - 16, c.z - 16, c.x + 16, c.z + 16, 54))
       return null;
     int top = gen.getBaseHeight(c.x, c.z, Heightmap.Types.OCEAN_FLOOR_WG, l, random);
-    if (top < 64 || top > 281) return null;
+    if (top < 64 || top > Math.min(281, l.getMaxBuildHeight() - 39)) return null;
     for (int dx : new int[] {-9, 9})
       for (int dz : new int[] {-8, 8}) {
         int h = gen.getBaseHeight(c.x + dx, c.z + dz, Heightmap.Types.OCEAN_FLOOR_WG, l, random);
@@ -200,8 +219,7 @@ public final class MineWorks {
             : (biome.is(BiomeTags.IS_MOUNTAIN) || top > 100)
                 ? (r < 65 ? Kind.COPPER : Kind.FLOOD)
                 : r < 58 ? Kind.PINE : r < 80 ? Kind.COPPER : Kind.FLOOD;
-    int floor = l.getMinBuildHeight() + 24;
-    if (profile.integrated) floor = Math.max(floor, profile.top() + 24);
+    int floor = TerrainCompat.floor(profile, l.getMinBuildHeight());
     int limit = Math.min(1500, top - floor);
     if (limit < 64) return null;
     int drop = 64 + Math.floorMod(hash(c.key, 59, 724, 211), limit - 63);
@@ -211,8 +229,9 @@ public final class MineWorks {
 
   static Site oldLayout(ServerLevel l, Site s) {
     if (s == null) return null;
-    var profile = (Strata) l.getChunkSource().getGenerator().getBiomeSource();
-    int y = profile.integrated ? Math.max(profile.top() + 24, s.kind.depth) : s.kind.depth;
+    var profile = l.getChunkSource().getGenerator().getBiomeSource();
+    if (!TerrainCompat.isDeep(profile)) return null;
+    int y = Math.max(TerrainCompat.floor(profile, l.getMinBuildHeight()), s.kind.depth);
     return new Site(s.x, s.z, s.top, y, s.kind, s.salt, Rotation.NONE, true);
   }
 
@@ -220,11 +239,53 @@ public final class MineWorks {
   private static Site existing(ServerLevel l, Site s) {
     if (s == null || !l.getChunkSource().hasChunk(s.x >> 4, s.z >> 4)) return s;
     var old = oldLayout(l, s);
+    if (old == null) return s;
     return MineLift.panel(l, old, -250)
             && MineLift.panel(l, old, -500)
             && MineLift.panel(l, old, old.bottom)
         ? old
         : s;
+  }
+
+  // New Create cars have no mine controller entity to bootstrap the two trains.
+  // Keep the completion flag at the stationary landing when a player arrives.
+  static void checkSite(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+    if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator()
+        || player.tickCount % 10 != 0 || !MineEquipment.AVAILABLE) return;
+    var l = player.serverLevel();
+    if (!Level.OVERWORLD.equals(l.dimension())) return;
+    var p = player.blockPosition();
+    int tx = Math.floorDiv(p.getX(), TILE * 16), tz = Math.floorDiv(p.getZ(), TILE * 16);
+    var c = candidate(l.getSeed(), tx, tz);
+    if (Math.abs(c.x - p.getX()) > 64 || Math.abs(c.z - p.getZ()) > 64
+        || !l.getChunkSource().hasChunk(c.x >> 4, c.z >> 4)) return;
+    var s = site(l, tx, tz);
+    if (s == null) return;
+    // Entity data (including Create Super Glue) can arrive after the blocks.
+    // Start each lift independently, without changing the train tick interval.
+    GirderElevator.startGenerated(player, s, false);
+    GirderElevator.startGenerated(player, s, true);
+    if (player.tickCount % 80 != 0 || !RestorationBench.trainsReady(l, s)) return;
+    for (boolean surface : new boolean[]{true, false}) {
+      int h = surface ? s.top : s.bottom;
+      var pos = s.at(0, h - 1, 3);
+      if (!pos.closerThan(p, surface ? 64 : 48) || !l.isPositionEntityTicking(pos)
+          || !l.getBlockState(pos).is(MineEquipment.part("elevator_contact").getBlock())) continue;
+      if (surface) SurfaceTrain.terminal(l, s);
+      var contact = l.getBlockEntity(pos);
+      String placed = "descent_mines:train_placed";
+      if (contact == null || contact.getPersistentData().getBoolean(placed)) continue;
+      try {
+        boolean ready = surface ? SurfaceTrain.place(l, s, player.getUUID())
+            : MineTrack.get().narrow() && MineEngine.place(l, s, player.getUUID());
+        if (ready) {
+          contact.getPersistentData().putBoolean(placed, true);
+          contact.setChanged();
+        }
+      } catch (LinkageError | RuntimeException error) {
+        com.mojang.logging.LogUtils.getLogger().warn("Train assembly at {}", pos, error);
+      }
+    }
   }
 
   public static Site at(ServerLevel l, BlockPos pos) {
@@ -240,8 +301,8 @@ public final class MineWorks {
 
   private static int locate(CommandSourceStack src, Kind kind) {
     var l = src.getLevel();
-    if (!Gates.active(l) || !l.structureManager().shouldGenerateStructures()) {
-      src.sendFailure(Component.literal("Use a deep Overworld with structures enabled."));
+    if (!Level.OVERWORLD.equals(l.dimension()) || !l.structureManager().shouldGenerateStructures()) {
+      src.sendFailure(Component.literal("Use the Overworld with structures enabled."));
       return 0;
     }
     var p = BlockPos.containing(src.getPosition());
@@ -256,7 +317,8 @@ public final class MineWorks {
           if (s == null || kind != null && s.kind != kind) continue;
           double d = s.at(0, p.getY(), 0).distSqr(p);
           if (d >= dist) continue;
-          if (l.getChunkSource().hasChunk(s.x >> 4, s.z >> 4) && !MineLift.panel(l, s, s.top))
+          if (l.getChunkSource().hasChunk(s.x >> 4, s.z >> 4) && !MineLift.panel(l, s, s.top)
+              && !l.getBlockState(s.bench()).is(RestorationBench.BLOCK.get()))
             continue;
           best = s;
           dist = d;
@@ -282,7 +344,8 @@ public final class MineWorks {
   }
 
   public static void place(
-      WorldGenRegion region, ChunkAccess chunk, StructureManager structures, Strata profile) {
+      WorldGenRegion region, ChunkAccess chunk, StructureManager structures) {
+    if (TerrainCompat.preview(region)) return;
     var cp = chunk.getPos();
     int tx = Math.floorDiv(cp.x, TILE), tz = Math.floorDiv(cp.z, TILE);
     var l = region.getLevel();
@@ -295,14 +358,13 @@ public final class MineWorks {
     var hi = s.local(cp.getBlockAt(15, 0, 15));
     if (Math.max(lo.getX(), hi.getX()) < -STARTER - 24
         || Math.min(lo.getX(), hi.getX()) > STARTER + 24) return;
-    placeSite(region, chunk, structures, profile, s);
+    placeSite(region, chunk, structures, s);
   }
 
   private static void placeSite(
       WorldGenRegion region,
       ChunkAccess chunk,
       StructureManager structures,
-      Strata profile,
       Site s) {
     var cp = chunk.getPos();
     var l = region.getLevel();
@@ -319,42 +381,209 @@ public final class MineWorks {
       for (var start : structures.startsForStructure(cp, a -> true))
         for (var piece : start.getPieces()) if (piece.getBoundingBox().intersects(bounds)) return;
     boolean submerged =
-        profile.hadal
-            && HadalOcean.overlaps(
-                l.getChunkSource().randomState().sampler(),
-                bounds.minX(),
-                bounds.minZ(),
-                bounds.maxX(),
-                bounds.maxZ(),
-                s.bottom + 12,
-                profile);
+        TerrainCompat.submerged(
+            l.getChunkSource().getGenerator().getBiomeSource(),
+            l.getChunkSource().randomState().sampler(),
+            bounds.minX(), bounds.minZ(), bounds.maxX(), bounds.maxZ(), s.bottom + 12);
     if (owner && submerged) return;
     var build = new MineWorks(region, s, cp);
-    build.sealed = submerged;
     // The bench, station core and lift must share one decision in the owning chunk.
     if (owner && !build.safe(structures)) return;
-    build.network();
-    if (owner) {
-      build.head();
-      build.shaft();
-    } else if (!owner
-        && Math.abs(cp.x - (s.x >> 4)) <= 2
+    if (owner) build.head();
+    else if (Math.abs(cp.x - (s.x >> 4)) <= 2
         && Math.abs(cp.z - (s.z >> 4)) <= 2
-        && region.getBlockState(s.at(2, s.top + 1, 3)).is(LODESTONE)
-        && region.getBlockState(s.at(-2, s.top + 1, 3)).is(CHISELED_DEEPSLATE)) {
+        && region.getBlockState(s.bench()).is(RestorationBench.BLOCK.get())) {
       build.clearTimber(false);
+      build.new Yard().sealLateCuts();
     }
   }
 
-  private boolean sealed;
-  private final WorldGenRegion world;
+  // A step runs on the server thread. Limit work to a slice of a shaft or
+  // a single decorating chunk. Reopening the bench resumes the same cursor.
+  static List<ChunkPos> worksites(Site site) {
+    var chunks = new LinkedHashSet<ChunkPos>();
+    addArea(chunks, site, -51, -8, 51, 25);
+    for (var b : branches(site, -64, 64))
+      addArea(chunks, site, Math.min(b.x, b.x+b.spur)-6, Math.min(10,b.end)-6,
+          Math.max(b.x, b.x+b.spur)+6, Math.max(10,b.end)+6);
+    return List.copyOf(chunks);
+  }
+
+  private static void addArea(Set<ChunkPos> result, Site site, int x0, int z0, int x1, int z1) {
+    var a = new ChunkPos(site.at(x0,site.bottom,z0));
+    var b = new ChunkPos(site.at(x1,site.bottom,z1));
+    for (int x=Math.min(a.x,b.x); x<=Math.max(a.x,b.x); x++)
+      for (int z=Math.min(a.z,b.z); z<=Math.max(a.z,b.z); z++)
+        result.add(new ChunkPos(x,z));
+  }
+
+  // Never open a shaft under a player or replace a placed inventory in a lift bay.
+  static boolean canRestore(ServerLevel level, Site site, int stage, int step, List<ChunkPos> chunks) {
+    // A blocked siding can be cleared and retried without another deposit.
+    if (stage == 4) {
+      for (int a : new int[]{-18,16,17,18}) {
+        for (int t=0;t<=2;t++) {
+          var state = level.getBlockState(site.at(a*site.freightSide(),site.top+t,11));
+          if (!state.isAir() && !state.is(SNOW)) return false;
+        }
+      }
+    }
+    if (stage == 3 && step < chunks.size()) {
+      // Inspect the same positions the next slice will use, including switch
+      // anchors. Players may have built here since the station was restored.
+      var slice = new MineWorks(level, site, chunks.get(step));
+      slice.decorating = slice.layingTrack = slice.checkTrack = true;
+      slice.network();
+      if (slice.blocked) return false;
+    }
+    if (stage == 3 && (step == 0 || step == chunks.size())) {
+      for (int x=-Yard.END;x<=Yard.END;x++) {
+        var state=level.getBlockState(site.at(x,site.top,Yard.TRACK_Z));
+        if (!state.isAir() && !state.is(SNOW)) return false;
+      }
+    }
+    if (stage == 2 && step >= chunks.size()) {
+      int x = site.ladderX();
+      int from = site.bottom + (step - chunks.size()) * SERVICE_SLICE;
+      int to = Math.min(site.top, from + SERVICE_SLICE);
+      if (to == site.top) {
+        var hatch = new net.minecraft.world.phys.AABB(site.at(x,site.top-1,-10)).expandTowards(0,2,0);
+        if (!level.getEntitiesOfClass(ServerPlayer.class,hatch,p -> !p.isSpectator()).isEmpty()) return false;
+        for (int dx=-1;dx<=1;dx++)
+          for (int h=site.top;h<=site.top+1;h++) {
+            var st = level.getBlockState(site.at(x+dx,h,-10));
+            if (!st.isAir() && !st.is(SNOW)) return false;
+          }
+      }
+      for (var pos : BlockPos.betweenClosed(site.at(x-1,from,-11),site.at(x+1,to-1,-9))) {
+        var block = level.getBlockState(pos);
+        if (block.hasBlockEntity() || block.getDestroySpeed(level,pos)<0) return false;
+      }
+      if (from == site.bottom)
+        for (var pos : BlockPos.betweenClosed(site.at(x-1,from-1,-10),site.at(x+1,from+3,-6))) {
+          var block = level.getBlockState(pos);
+          if (block.hasBlockEntity() || block.getDestroySpeed(level,pos)<0) return false;
+        }
+    }
+    if (stage == 3 && step == chunks.size()) {
+      var pos = site.surveyBench();
+      var bench = level.getBlockState(pos);
+      if (!bench.isAir() && !bench.is(SurveyBench.BLOCK.get())) return false;
+    }
+    if (stage >= 2) return true;
+    int c = stage == 0 ? 0 : site.freightCenter();
+    int from = site.bottom + 12*step;
+    int to = MineEquipment.AVAILABLE ? Math.min(from+12,site.top) : site.top;
+    if (to == site.top) {
+      var box = net.minecraft.world.phys.AABB.encapsulatingFullBlocks(
+          site.at(c-4,site.top-1,-4),site.at(c+4,site.top+4,4));
+      if (!level.getEntitiesOfClass(ServerPlayer.class,box, p -> !p.isSpectator()).isEmpty()) return false;
+    }
+    if (!MineEquipment.AVAILABLE) return true;
+    for (var pos : BlockPos.betweenClosed(site.at(c-5,step==0 ? from-2 : from,-5),
+        site.at(c+5,to-1,5))) {
+      var state = level.getBlockState(pos);
+      if (state.hasBlockEntity() || state.getDestroySpeed(level,pos)<0) return false;
+    }
+    if (to == site.top)
+      for (var pos : BlockPos.betweenClosed(site.at(c-4,to,-4),site.at(c+4,to+4,4))) {
+        var state = level.getBlockState(pos);
+        if (state.hasBlockEntity() || state.getDestroySpeed(level,pos)<0) return false;
+      }
+    return true;
+  }
+
+  static void restore(ServerLevel level, Site site, int stage, int step, List<ChunkPos> chunks) {
+    var center = new ChunkPos(site.bench());
+    var m = new MineWorks(level, site, center);
+    int c = site.freightCenter();
+    if (stage < 2) {
+      if (MineEquipment.AVAILABLE) {
+        int from = site.bottom + step * 12, to = Math.min(from + 12, site.top);
+        var hoist = m.new CreateHoist();
+        hoist.bore(stage == 0 ? 0 : c,
+            site.levels(), from, to);
+        if (to < site.top) return;
+      }
+      if (stage == 0) m.shaft();
+      else m.oreShaft();
+      return;
+    }
+    if (stage == 4) {
+      m.new Yard().platform();
+      return;
+    }
+    if (step < chunks.size()) {
+      var cp = chunks.get(step);
+      level.getChunk(cp.x,cp.z);
+      var part = new MineWorks(level,site,cp);
+      part.decorating = true;
+      part.layingTrack = stage == 3;
+      if (!part.layingTrack)
+        part.sealed = TerrainCompat.submerged(level.getChunkSource().getGenerator().getBiomeSource(),
+            level.getChunkSource().randomState().sampler(), cp.getMinBlockX(), cp.getMinBlockZ(),
+            cp.getMaxBlockX(), cp.getMaxBlockZ(), site.bottom+12);
+      part.network();
+      return;
+    }
+    if (stage == 2) {
+      int slice = step - chunks.size();
+      m.serviceAccess(slice);
+      if (slice == site.ladderSteps() - 1 && MineEquipment.AVAILABLE) {
+        var hoist = m.new CreateHoist();
+        hoist.openLanding(0);
+        hoist.openLanding(c);
+      }
+    }
+    if (stage == 3) {
+      for(int x=-Yard.END;x<=Yard.END;x++) m.rail(x,site.top,Yard.TRACK_Z,true);
+      m.put(site.surveyX(),site.bottom,-5,SurveyBench.BLOCK.get());
+    }
+  }
+
+  // Cut a lined shaft in bounded slices during the station stage. The hatch
+  // stays sealed until the bottom passage and the entire climb are in place.
+  private static final int SERVICE_SLICE = 24;
+
+  private void serviceAccess(int slice) {
+    int x = s.ladderX(), from = y + slice * SERVICE_SLICE;
+    int to = Math.min(s.top, from + SERVICE_SLICE);
+    var ladder = stock("brass_ladder", LADDER)
+        .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+    var steel = stock("industrial_iron_block", POLISHED_DEEPSLATE).getBlock();
+    if (slice == 0) {
+      box(x-1,y-1,-10,x+1,y-1,-6,floor);
+      box(x-1,y,-9,x+1,y+3,-6,wall);
+      box(x,y,-9,x,y+2,-6,AIR);
+      put(x,y+3,-7,OCHRE_FROGLIGHT);
+    }
+    for (int h=from;h<to;h++) {
+      put(x,h,-11,steel);
+      for (int side : new int[]{-1,1})
+        put(x+side,h,-10, side == 1 && (h-y)%10 == 3 ? OCHRE_FROGLIGHT : wall);
+      if (h>=y+3) put(x,h,-9,wall);
+      if (h<s.top-1) set(x,h,-10,ladder);
+    }
+    if (to == s.top) {
+      var hatch = MineEquipment.part("train_trapdoor","half","top","facing","south");
+      set(x,s.top-1,-10,hatch != null ? hatch : SPRUCE_TRAPDOOR.defaultBlockState()
+          .setValue(TrapDoorBlock.HALF, Half.TOP).setValue(TrapDoorBlock.FACING,Direction.SOUTH));
+      for (int dx : new int[]{-1,1}) {
+        put(x+dx,s.top,-10,steel);
+        put(x+dx,s.top+1,-10,LANTERN);
+      }
+    }
+  }
+
+  private boolean sealed, decorating, layingTrack, checkTrack, blocked;
+  private final WorldGenLevel world;
   private final Site s;
   private final Kind kind;
   private final int x0, z0, x1, z1, y;
   private final Block wall, post, floor, brick;
   private final MineTrack track;
 
-  private MineWorks(WorldGenRegion w, Site site, ChunkPos cp) {
+  private MineWorks(WorldGenLevel w, Site site, ChunkPos cp) {
     world = w;
     s = site;
     y = s.bottom;
@@ -389,10 +618,25 @@ public final class MineWorks {
     };
   }
 
+  // Shared by the starter gallery and the bench. Brackets face out into the posts.
+  record GalleryTrim(Block base, Block cap, Block stair, Block cornice, Block edging) {
+    BlockState bracket(Direction outward) {
+      return steps(stair, outward, true);
+    }
+  }
+
+  static final GalleryTrim COPPER_TRIM = new GalleryTrim(WAXED_EXPOSED_CUT_COPPER,
+      WAXED_CUT_COPPER, DEEPSLATE_BRICK_STAIRS, WAXED_WEATHERED_CUT_COPPER, DEEPSLATE_TILES);
+  static final GalleryTrim TIMBER_TRIM = new GalleryTrim(COBBLED_DEEPSLATE,
+      STRIPPED_SPRUCE_LOG, SPRUCE_STAIRS, SPRUCE_WOOD, DARK_OAK_PLANKS);
+
   private boolean safe(StructureManager structures) {
-    var box = BoundingBox.fromCorners(s.at(-20, s.top - 14, -16), s.at(20, s.top + 37, 22));
+    var box = BoundingBox.fromCorners(s.at(-23, s.top - 24, -16), s.at(23, s.top + 37, 22));
+    int c = s.freightCenter();
+    int extent = MineEquipment.AVAILABLE ? 5 : 2;
+    var freight = BoundingBox.fromCorners(s.at(c-extent,y,-extent),s.at(c+extent,s.top,extent));
     var shaft = BoundingBox.fromCorners(s.at(-6, y, -6), s.at(6, s.top, 7));
-    var cp = world.getCenter();
+    var cp = ((WorldGenRegion) world).getCenter();
     for (int i = -1; i <= 1; i++)
       for (int j = -1; j <= 1; j++) {
         var chunk = world.getChunk(cp.x + i, cp.z + j, ChunkStatus.CARVERS, false);
@@ -407,11 +651,16 @@ public final class MineWorks {
           for (var piece : start.getPieces()) {
             var bounds = piece.getBoundingBox();
             if (bounds.intersects(box)) return false;
+            if (bounds.intersects(freight)
+                && (!(piece instanceof MineshaftPieces.MineShaftCorridor)
+                    || bounds.minY() <= y + 12
+                    || !clearCrossing(bounds, c, extent, extent))) return false;
             if (!bounds.intersects(shaft)) continue;
             // A vanilla corridor can cross a sealed vertical run. The shaft lining
             // closes both ends. Keep other structures and the station protected.
             if (!(piece instanceof MineshaftPieces.MineShaftCorridor)
-                || bounds.minY() <= y + 12 || !clearCrossing(bounds)) return false;
+                || bounds.minY() <= y + 12
+                || !clearCrossing(bounds, 0, MineEquipment.AVAILABLE ? 5 : kind.rx, MineEquipment.AVAILABLE ? 5 : kind.rz)) return false;
           }
       }
     for (int x = -5; x <= 5; x++)
@@ -422,10 +671,10 @@ public final class MineWorks {
     return true;
   }
 
-  private boolean clearCrossing(BoundingBox bounds) {
+  private boolean clearCrossing(BoundingBox bounds, int center, int rx, int rz) {
     for (int h = bounds.minY(); h <= bounds.maxY(); h++)
-      for (int x = -kind.rx; x <= kind.rx; x++)
-        for (int z = -kind.rz; z <= kind.rz; z++) {
+      for (int x = center - rx; x <= center + rx; x++)
+        for (int z = -rz; z <= rz; z++) {
           var at = s.at(x, h, z);
           if (!bounds.isInside(at)) continue;
           var state = world.getBlockState(at);
@@ -441,12 +690,15 @@ public final class MineWorks {
   }
 
   private void write(int x, int h, int z, BlockState b) {
+    // A neighbour may carve the gallery after the shaft, or put a flywheel
+    // in its path before it. Reserve only the footprint of the new hoist.
+    if (decorating && (insideOreShaft(x, z) || Math.abs(x) <= 5 && Math.abs(z) <= 5)) return;
     var p = s.at(x, h, z);
     var old = world.getBlockState(p);
     if (old != b
         && !old.is(BEDROCK)
         && !old.hasBlockEntity()
-        && world.setBlock(p, b, 2)
+        && world.setBlock(p, b, world instanceof ServerLevel ? 18 : 2)
         && b.is(BARREL)
         && world.getBlockEntity(p)
             instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel)
@@ -469,17 +721,27 @@ public final class MineWorks {
   private void rail(int x, int h, int z, boolean east) {
     var selected = h == s.top ? MineTrack.surface() : track;
     BlockState state = east != s.swapsAxes() ? selected.east() : selected.south();
+    if (checkTrack) {
+      var p = s.at(x, h, z);
+      // A turn in the preceding chunk can already reserve an air cell here.
+      var fake = MineEquipment.part("fake_track");
+      for (int dy = 0; dy <= 2; dy++) {
+        var old = world.getBlockState(p.above(dy));
+        if (!old.isAir() && (fake == null || !old.is(fake.getBlock()))) blocked = true;
+      }
+      return;
+    }
     write(x, h, z, state);
     // WorldGenRegion reserves a dummy block entity for every EntityBlock. Straight
     // TrackBlocks have turn=false and Create deliberately returns null for these.
-    if (!state.is(RAIL)) world.getChunk(s.at(x, h, z)).removeBlockEntity(s.at(x, h, z));
+    if (!(world instanceof ServerLevel) && !state.is(RAIL)) world.getChunk(s.at(x, h, z)).removeBlockEntity(s.at(x, h, z));
     // Worldgen does not run TrackBlock.onPlace. Seed graph propagation once per track section.
     if (!state.is(RAIL) && (((east ? x : z) & 15) == 0 || h == s.top && (east ? x : z) == -2))
       world.scheduleTick(s.at(x, h, z), state.getBlock(), 2);
   }
 
   private void cache(int x, int h, int z) {
-    if (x < x0 || x > x1 || z < z0 || z > z1) return;
+    if (!local(x,z) || decorating && insideOreShaft(x,z)) return;
     var pos = s.at(x, h, z);
     var old = world.getBlockState(pos);
     if (old.is(BEDROCK)
@@ -511,19 +773,22 @@ public final class MineWorks {
   private final List<Turnout> points = new ArrayList<>();
 
   private void prepare(Turnout t) {
-    for (int u = -3; u <= 3; u++)
-      for (int v = -1; v <= 3; v++) {
-        int x = t.px(u, v), z = t.pz(u, v);
-        if (!local(x, z)) continue;
-        int width = v <= 2 ? 3 : 2;
-        if (Math.abs(u) > width) continue;
-        put(x, y - 1, z, floor);
-        box(x, y, z, x, y + 3, z, AIR);
-        if (v == 1 && Math.abs(u) == 2) {
-          put(x, y + 5, z, post);
-          lamp(x, y + 4, z);
+    if (!layingTrack) {
+      for (int u = -3; u <= 3; u++)
+        for (int v = -1; v <= 3; v++) {
+          int x = t.px(u, v), z = t.pz(u, v);
+          if (!local(x, z)) continue;
+          int width = v <= 2 ? 3 : 2;
+          if (Math.abs(u) > width) continue;
+          put(x, y - 1, z, floor);
+          box(x, y, z, x, y + 3, z, AIR);
+          if (v == 1 && Math.abs(u) == 2) {
+            put(x, y + 5, z, post);
+            lamp(x, y + 4, z);
+          }
         }
-      }
+      return;
+    }
     // The trunk through this room is laid after excavation on either axis.
     for (int u = -3; u <= 3; u++) {
       int x = t.px(u, 0), z = t.pz(u, 0);
@@ -533,6 +798,11 @@ public final class MineWorks {
       for (int v = 1; v <= 3; v++) {
         int x = t.px(0, v), z = t.pz(0, v);
         if (local(x, z)) rail(x, y, z, t.dx != 0);
+      }
+      if (checkTrack) {
+        if (local(t.px(0, -1), t.pz(0, -1))
+            && !world.getBlockState(s.at(t.px(0, -1), y, t.pz(0, -1))).isAir()) blocked = true;
+        return;
       }
       detail(
           t.px(0, -1),
@@ -548,6 +818,7 @@ public final class MineWorks {
     int x = t.px(0, 3), z = t.pz(0, 3);
     var head = s.at(x, y, z);
     if (local(x, z)) rail(x, y, z, t.dx != 0);
+    if (checkTrack) return;
     for (int side : new int[] {-1, 1}) {
       int a = t.px(3 * side, 0), b = t.pz(3 * side, 0);
       var through = s.at(a, y, b);
@@ -609,37 +880,43 @@ public final class MineWorks {
       points.add(new Turnout(b.x, 10 + (kind == Kind.COPPER ? 2 * b.dir : 0), 0, b.dir));
       points.add(new Turnout(b.x, b.junction, Integer.signum(b.spur), 0));
     }
-    gallery(-west, east, 10, width, Tunnel.MAIN);
-    for (var b : plans) branch(b.x, b.dir, b.end, b.wet, b.spur, b.junction);
-    if (kind == Kind.FLOOD) cistern();
-    int half = kind == Kind.COPPER ? 14 : 9;
-    int roof = kind == Kind.COPPER ? 9 : 7;
-    int back = kind == Kind.COPPER ? 16 : 15;
-    clip(-half, y - 2, -6, half, y + roof, back, wall);
-    clip(-half + 1, y - 1, -5, half - 1, y - 1, back - 1, floor);
-    clip(-half + 1, y, -5, half - 1, y + roof - 1, back - 1, AIR);
-    clip(-half, y, 11 - width, half, y + 4, 9 + width, AIR);
-    clip(-half, y - 1, 11 - width, half, y - 1, 9 + width, floor);
-    station(half, roof);
-    machineShop(half);
-    if (track.narrow()) {
-      // Both wagons line up at the initial parking spot and 18 blocks ahead.
-      for (int x : new int[] {-12, -6}) {
-        freightBay(x, true);
-        freightBay(x + 18, false);
+    if (!layingTrack) {
+      gallery(-west, east, 10, width, Tunnel.MAIN);
+      for (var b : plans) branch(b.x, b.dir, b.end, b.wet, b.spur, b.junction);
+      if (kind == Kind.FLOOD) cistern();
+      int half = kind == Kind.COPPER ? 14 : 9;
+      int roof = kind == Kind.COPPER ? 9 : 7;
+      int back = kind == Kind.COPPER ? 16 : 15;
+      clip(-half, y - 2, -6, half, y + roof, back, wall);
+      clip(-half + 1, y - 1, -5, half - 1, y - 1, back - 1, floor);
+      clip(-half + 1, y, -5, half - 1, y + roof - 1, back - 1, AIR);
+      clip(-half, y, 11 - width, half, y + 4, 9 + width, AIR);
+      clip(-half, y - 1, 11 - width, half, y - 1, 9 + width, floor);
+      station(half, roof);
+      machineShop(half);
+      if (!MineEquipment.AVAILABLE) transferHall();
+      transferArch();
+      if (MineEquipment.AVAILABLE) concourse(half);
+      else {
+        clip(-half + 2, y, -4, -half + 3, y, -4, CRAFTING_TABLE);
+        clip(half - 2, y, -3, half - 2, y, -1, kind == Kind.COPPER ? BLAST_FURNACE : FURNACE);
+        cache(half - 2, y, 2);
+        // The smaller vanilla stations need a recess for the shared bench.
+        int x = s.surveyX();
+        clip(x-1,y-1,-5,x+1,y-1,-5,floor);
+        clip(x-1,y,-5,x+1,y+2,-5,AIR);
+        clip(x-1,y,-6,x+1,y+2,-6,wall);
       }
+    } else {
+      for (var b : plans) branchRails(b.x, b.dir, b.end, b.wet, b.spur, b.junction);
     }
-    detail(4, 0, 5, SurveyBench.BLOCK.get());
-    clip(-half + 2, y, -4, -half + 3, y, -4, CRAFTING_TABLE);
-    clip(half - 2, y, -3, half - 2, y, -1, kind == Kind.COPPER ? BLAST_FURNACE : FURNACE);
-    cache(half - 2, y, 2);
-    for (int x = Math.max(x0, -west + 1); x <= Math.min(x1, east - 1); x++) {
-      for (int z : kind == Kind.COPPER ? new int[] {8, 12} : new int[] {10})
-        if (z >= z0 && z <= z1) rail(x, y, z, true);
-    }
+    if (layingTrack)
+      for (int x = Math.max(x0, -west + 1); x <= Math.min(x1, east - 1); x++)
+        for (int z : kind == Kind.COPPER ? new int[] {8, 12} : new int[] {10})
+          if (z >= z0 && z <= z1) rail(x, y, z, true);
     for (var t : points)
       if (t.x + 3 >= x0 && t.x - 3 <= x1 && t.z + 3 >= z0 && t.z - 3 <= z1) prepare(t);
-    if (kind == Kind.COPPER && track.narrow()) {
+    if (layingTrack && !checkTrack && kind == Kind.COPPER && track.narrow()) {
       // Preserve both straight paths. Each chunk owns only its local curve anchors.
       var axis = s.turn(new net.minecraft.world.phys.Vec3(1, 0, 0));
       for (int start : new int[] {-23, 15})
@@ -681,6 +958,7 @@ public final class MineWorks {
 
   private void gallery(int a, int b, int z, int width, Tunnel tunnel) {
     boolean main = tunnel == Tunnel.MAIN;
+    var trim = kind == Kind.COPPER ? COPPER_TRIM : TIMBER_TRIM;
     if (x1 < a || x0 > b || z1 < z - width || z0 > z + width) return;
     // Leave five blocks across each track and four above the rail bed, including under lamps.
     int high = 6;
@@ -698,16 +976,9 @@ public final class MineWorks {
         if (main) {
           for (int f : new int[] {-1, 1}) {
             int k = z + f * (width - 1);
-            detail(x, 0, k, kind == Kind.COPPER ? WAXED_EXPOSED_CUT_COPPER : COBBLED_DEEPSLATE);
-            detail(x, high - 2, k, kind == Kind.COPPER ? WAXED_CUT_COPPER : STRIPPED_SPRUCE_LOG);
-            detail(
-                x,
-                high - 2,
-                k - f,
-                steps(
-                    kind == Kind.COPPER ? DEEPSLATE_BRICK_STAIRS : SPRUCE_STAIRS,
-                    f == 1 ? Direction.SOUTH : Direction.NORTH,
-                    true));
+            detail(x, 0, k, trim.base());
+            detail(x, high - 2, k, trim.cap());
+            detail(x, high - 2, k - f, trim.bracket(f == 1 ? Direction.SOUTH : Direction.NORTH));
             if (x % 18 == 0 && kind == Kind.COPPER) detail(x, 2, k, OCHRE_FROGLIGHT);
             if (x % 24 == 0) detail(x + 1, high - 2, k, COBWEB);
           }
@@ -717,8 +988,9 @@ public final class MineWorks {
         for (int f : new int[] {-1, 1}) {
           int k = z + f * (width - 1);
           if (x % 6 != 0)
-            detail(x, high - 1, k, kind == Kind.COPPER ? WAXED_WEATHERED_CUT_COPPER : SPRUCE_WOOD);
-          if (Math.floorMod(x, 24) == 3
+            detail(x, high - 1, k, trim.cornice());
+          if (!(f == -1 && x * s.freightSide() == 21)
+              && Math.floorMod(x, 24) == 3
               && clearOfTurnouts(x)
               && Math.abs(x) > (kind == Kind.FLOOD ? 28 : 15)) {
             detail(x, 0, k, BARREL);
@@ -726,7 +998,7 @@ public final class MineWorks {
           }
           if (Math.floorMod(x, 24) == 4) detail(x, 0, k, COBBLED_DEEPSLATE_SLAB);
           if (x % 4 == 0)
-            detail(x, -1, k - f, kind == Kind.COPPER ? DEEPSLATE_TILES : DARK_OAK_PLANKS);
+            detail(x, -1, k - f, trim.edging());
         }
       }
       // Seal liquids and unstable ceilings, but leave windows to natural caverns.
@@ -810,6 +1082,11 @@ public final class MineWorks {
         equipment(x + a, 2, end + dir * 3, "metal_girder", "x", "true");
       }
     }
+  }
+
+  private void branchRails(int x, int dir, int end, boolean wet, int spur, int junction) {
+    int start = 10 + dir * (kind == Kind.COPPER ? 4 : 2);
+    int lo = Math.min(start, end), hi = Math.max(start, end);
     if (junction >= z0 && junction <= z1)
       for (int k = 3; k < Math.abs(spur); k++) {
         int a = x + k * Integer.signum(spur);
@@ -855,11 +1132,10 @@ public final class MineWorks {
   // before construction, then sweep each later neighbouring feature pass as well.
   private void clearTimber(boolean full) {
     int h = s.top;
-    for (int x = full ? -20 : Math.max(-20, x0 - 16); x <= (full ? 20 : Math.min(20, x1 + 16)); x++)
+    for (int x = full ? -23 : Math.max(-23, x0 - 16); x <= (full ? 23 : Math.min(23, x1 + 16)); x++)
       for (int z = full ? -16 : Math.max(-16, z0 - 16);
           z <= (full ? 22 : Math.min(22, z1 + 16));
           z++) {
-        if (z > 11 && Math.abs(x) > 22 - (z - 11) / 2 || z < -10 && Math.abs(x) > 17) continue;
         for (int b = Math.max(52, h - 12); b <= Math.min(319, h + 37); b++) {
           var at = s.at(x, b, z);
           var v = world.getBlockState(at);
@@ -882,6 +1158,8 @@ public final class MineWorks {
               || v.is(COCOA)
               || v.is(BAMBOO)
               || v.is(MANGROVE_ROOTS)
+              || v.is(MOSS_CARPET) && b >= h
+              || v.is(MANGROVE_PROPAGULE)
               || v.is(HANGING_ROOTS)
               || v.is(BEE_NEST)) {
             if (v.hasBlockEntity() && !v.is(BEE_NEST)) continue;
@@ -896,14 +1174,14 @@ public final class MineWorks {
     new Yard().build();
   }
 
+
+
   /** Local Y is height above the loading floor. Front is south. */
   private final class Yard {
     final int h = s.top;
-    final Block dark = DARK_OAK_WOOD,
-        log = STRIPPED_SPRUCE_LOG,
-        rim = WAXED_CUT_COPPER,
-        green = WAXED_OXIDIZED_CUT_COPPER,
-        iron = POLISHED_DEEPSLATE;
+    final Block iron = stock("polished_cut_deepslate", POLISHED_DEEPSLATE).getBlock();
+    final Block retaining = stock("cut_deepslate_bricks", DEEPSLATE_BRICKS).getBlock();
+    final Block railings = stock("andesite_bars", IRON_BARS).getBlock();
 
     void b(int x, int t, int z, Block mat) {
       put(x, h + t, z, mat);
@@ -917,472 +1195,403 @@ public final class MineWorks {
       box(x, h + t, z, xx, h + tt, zz, mat);
     }
 
-    void cross(int a, int c, int t, int z, Block mat) {
-      for (int x = a; x <= c; x++) v(x, t, z, along(mat, Direction.Axis.X));
+    // Keep the whole formation inside the owner's writable 3x3 chunks in every rotation.
+    static final int TRACK_Z = 15, END = 19, PAD = END + 2;
+    final int freightSide = s.freightSide();
+    // Local +Z faces the siding in every rotation.
+    final int freightX = s.freightCenter();
+    final int west = freightSide < 0 ? -23 : -PAD;
+    final int east = freightSide > 0 ? 23 : PAD;
+    final Block paving = stock("polished_cut_andesite", POLISHED_ANDESITE).getBlock();
+    final Block trim = stock("cut_scoria", POLISHED_DEEPSLATE).getBlock();
+    final String casing =
+        kind == Kind.PINE
+            ? "andesite_casing"
+            : kind == Kind.FLOOD ? "copper_casing" : "brass_casing";
+
+    void part(int x, int t, int z, Block fallback, String id, String... args) {
+      var state = MineEquipment.part(id, args);
+      if (state == null) b(x, t, z, fallback);
+      else v(x, t, z, state);
     }
 
-    void end(int x, int t, int z, Block mat) {
-      v(x, t, z, along(mat, Direction.Axis.Z));
+    // A neighbouring decoration pass can still carve a lake after the central
+    // chunk places the yard. Restrict repairs to this layout and protochunks,
+    // outside the passenger and freight shafts.
+    void sealLateCuts() {
+      if (!world.getBlockState(s.at(freightX, h + 5, MineEquipment.AVAILABLE ? 4 : 3)).is(
+          stock(FRAME, SPRUCE_WALL_SIGN).getBlock())) return;
+      for (int x = Math.max(west, x0 - 16); x <= Math.min(east, x1 + 16); x++)
+        for (int z = Math.max(-11, z0 - 16); z <= Math.min(TRACK_Z + 5, z1 + 16); z++) {
+          if (Math.abs(x) <= 5 && Math.abs(z) <= 5
+              || insideOreShaft(x, z)) continue;
+          var pos = s.at(x, h - 1, z);
+          var deck = world.getBlockState(pos);
+          // Late mushroom patches can reach both the entrance paving and the track bed.
+          if (z >= 7 && z <= TRACK_Z + 3 && Math.abs(x) <= PAD) {
+            var plant = world.getBlockState(pos.above());
+            if ((plant.is(BROWN_MUSHROOM) || plant.is(RED_MUSHROOM))
+                && world.getChunk(pos) instanceof ProtoChunk chunk
+                && !(chunk instanceof ImposterProtoChunk)) b(x, 0, z, AIR);
+          }
+          if (!deck.is(CAVE_AIR) && !deck.is(LAVA)) continue;
+          var chunk = world.getChunk(pos);
+          if (!(chunk instanceof ProtoChunk) || chunk instanceof ImposterProtoChunk) continue;
+          for (int t = -4; t <= -1; t++) {
+            var state = world.getBlockState(s.at(x, h + t, z));
+            if (state.is(CAVE_AIR) || state.is(LAVA)) b(x, t, z, t == -1 ? iron : DEEPSLATE_BRICKS);
+          }
+        }
     }
 
-    void light(int x, int t, int z, int chain) {
-      for (int i = 0; i < chain; i++) b(x, t - i, z, CHAIN);
-      lamp(x, h + t - chain, z);
-    }
-
-    int rand(int x, int z, int n) {
-      return Math.floorMod(hash(s.salt, x, 483, z), n);
+    // Face steep cuts in stone. Protect exposed edges in five-block bays,
+    // leaving both rail approaches clear right through the retaining wall.
+    void edge(int x, int z, int dx, int dz) {
+      if (dx != 0 && Math.abs(z - TRACK_Z) <= 3) return;
+      int u = dx == 0 ? x : z;
+      int rise = 0;
+      while (rise < 15 && world.getBlockState(s.at(x + dx, h + rise, z + dz)).isSolid()) rise++;
+      boolean pier = u % 5 == 0 || (x == west || x == east) && (z == -11 || z == TRACK_Z + 5);
+      if (rise >= 2) {
+        fill(x, 0, z, x, rise - 2, z, pier ? iron : retaining);
+        part(x, rise - 1, z, iron, pier ? casing : "industrial_iron_block");
+        if (pier) b(x, rise, z, LANTERN);
+        return;
+      }
+      if (world.getBlockState(s.at(x + dx, h - 2, z + dz)).isSolid()) return;
+      if (pier) {
+        part(x, 0, z, iron, casing);
+        b(x, 1, z, LANTERN);
+      } else {
+        var rail = railings.defaultBlockState();
+        for (int dir : new int[] {-1, 1}) {
+          int ax = x + dir * Math.abs(dz), az = z + dir * Math.abs(dx);
+          if (dx != 0 && Math.abs(az - TRACK_Z) <= 3) continue;
+          if (!world.getBlockState(s.at(ax + dx, h - 2, az + dz)).isSolid()
+              || world.getBlockState(s.at(ax + dx, h + 1, az + dz)).isSolid()) {
+            rail =
+                rail.setValue(
+                    dx == 0
+                        ? dir < 0 ? BlockStateProperties.WEST : BlockStateProperties.EAST
+                        : dir < 0 ? BlockStateProperties.NORTH : BlockStateProperties.SOUTH,
+                    true);
+          }
+        }
+        v(x, 0, z, rail);
+      }
     }
 
     void yard() {
-      int west = kind == Kind.FLOOD ? 16 : 14,
-          east = kind == Kind.COPPER ? 18 : kind == Kind.PINE ? 17 : 14;
-      for (int x = -west; x <= east; x++)
-        for (int z = -10; z <= 12; z++) {
-          int edge = Math.min(Math.min(x + west, east - x), Math.min(z + 10, 12 - z));
-          if (edge < 2 && Math.abs(x) > 8 && Math.abs(z) > 7 && edge < rand(x, z, 3)) continue;
+      for (int x = west; x <= east; x++)
+        for (int z = -11; z <= TRACK_Z + 5; z++) {
+          int edge = Math.min(Math.min(x - west, east - x), Math.min(z + 11, TRACK_Z + 5 - z));
+          boolean pier =
+              edge == 0
+                  && (z == -11 || z == TRACK_Z + 5
+                      ? x % 5 == 0 || (x == west || x == east)
+                      : z % 5 == 0);
           for (int t = -2; t >= -24; t--) {
             var at = s.at(x, h + t, z);
             if (t < -3 && world.getBlockState(at).isSolidRender(world, at)) break;
-            b(x, t, z, t < -4 ? STONE : edge < 2 ? COBBLESTONE : DIRT);
+            b(x, t, z, pier ? iron : edge == 0 ? retaining : t < -4 ? STONE : COBBLESTONE);
           }
-          int n = rand(x, z, 24);
-          boolean path =
-              Math.abs(x) <= 2 + Math.max(0, z / 5)
-                  || z >= 5 && z < 9
-                  || Math.abs(x) < 9 && Math.abs(z) < 6;
-          Block ground =
-              path
-                  ? (n < 6 ? GRAVEL : n < 10 ? ROOTED_DIRT : n < 14 ? ANDESITE : COARSE_DIRT)
-                  : kind == Kind.COPPER
-                      ? (n < 7 ? TUFF : n < 15 ? COARSE_DIRT : GRAVEL)
-                      : kind == Kind.FLOOD
-                          ? (n < 4 ? MOSS_BLOCK : n < 9 ? ANDESITE : GRASS_BLOCK)
-                          : (n < 6 ? PODZOL : n < 13 ? MOSS_BLOCK : GRASS_BLOCK);
-          if (Math.abs(x) <= 4 && Math.abs(z) <= 5) ground = floor;
+          Block ground = edge == 0 ? iron : paving;
+          if (z == 6
+              || z == 10
+              || z >= 4 && z <= 10 && (Math.abs(x) == 3 || Math.abs(x - freightX) == 3))
+            ground = iron;
+          if (z >= 6 && z <= 10 && (Math.abs(x) == 3 || Math.abs(x - freightX) == 3) && z % 2 == 0)
+            ground = trim;
           b(x, -1, z, ground);
           for (int t = 0; t <= Math.min(30, 319 - h); t++) {
             var st = world.getBlockState(s.at(x, h + t, z));
             if (!st.isAir()) b(x, t, z, AIR);
           }
-          if (!path && edge <= 3) {
-            if (kind == Kind.FLOOD && n > 8) b(x, 0, z, SNOW);
-            else if (ground == GRASS_BLOCK || ground == MOSS_BLOCK || ground == PODZOL) {
-              if (n < 5) v(x, 0, z, leaf(SPRUCE_LEAVES));
-              else if (n % 3 == 1) b(x, 0, z, FERN);
-            } else if (n < 4) b(x, 0, z, COBBLESTONE_SLAB);
+        }
+      for (int f : new int[] {-1, 1}) {
+        for (int x = west; x <= east; x++) edge(x, f < 0 ? -11 : TRACK_Z + 5, 0, f);
+        for (int z = -10; z < TRACK_Z + 5; z++) edge(f < 0 ? west : east, z, f, 0);
+      }
+    }
+
+    // A single works built on a four-block bay. The ridge runs parallel to
+    // the tracks, interrupted by a taller, recessed winding room.
+    final String masonry =
+        switch (kind) {
+          case COPPER -> "small_crimsite_bricks";
+          case PINE -> "small_ochrum_bricks";
+          case FLOOD -> "cut_tuff_bricks";
+        };
+    final String roof =
+        kind == Kind.COPPER
+            ? "waxed_exposed_copper_shingle"
+            : kind == Kind.FLOOD
+                ? "waxed_oxidized_copper_shingle"
+                : "waxed_weathered_copper_shingle";
+    final String sash = kind == Kind.PINE ? "spruce_window" : "industrial_iron_window";
+    static final String PLINTH = "cut_deepslate_bricks",
+        LIMESTONE = "polished_cut_limestone",
+        METAL = "industrial_iron_block",
+        FRAME = "railway_casing";
+
+    void place(int x, int t, int z, String name) {
+      Block fallback =
+          name.equals(sash)
+              ? GLASS
+              : name.equals(LIMESTONE) ? CALCITE : name.equals(masonry) ? BRICKS : iron;
+      part(x, t, z, fallback, name);
+    }
+
+    void lintel(int x, int t, int z, boolean across) {
+      part(x, t, z, iron, "metal_girder", across ? "x" : "z", "true");
+    }
+
+    void lampBlock(int x, int t, int z) {
+      part(x, t, z, OCHRE_FROGLIGHT, "rose_quartz_lamp", "powering", "true");
+    }
+
+    void slope(int x, int t, int z, Direction up) {
+      var stair = MineEquipment.part(roof + "_stairs", "facing", up.getName());
+      v(x, t, z, stair == null ? steps(DEEPSLATE_TILE_STAIRS, up, false) : stair);
+    }
+
+    void wing(int dir, int length) {
+      // Tall factory windows between brick pilasters. A continuous limestone
+      // sill, cornice and dark foundation join the hall to both lift houses.
+      for (int u = 5; u <= length; u++) {
+        int x = u * dir, bay = (u - 5) % 4;
+        boolean door = bay != 0 && u <= 8;
+        for (int z = -8; z <= 3; z++) {
+          place(x, -1, z, "polished_cut_andesite");
+          int rise = Math.min(z + 8, 3 - z);
+          if (z == 3 || z == -8 || u == length) {
+            boolean pier = rise == 0 ? bay == 0 : (z + 8) % 4 == 0;
+            for (int t = 0; t < 8; t++) {
+              if (z == 3 && door && t < 4) continue;
+              boolean window = !pier && t >= 2 && t <= 5 && !(door && z == 3);
+              place(
+                  x,
+                  t,
+                  z,
+                  t == 0
+                      ? PLINTH
+                      : t == 7 || t == 1 && !pier ? LIMESTONE : window ? sash : masonry);
+            }
+            if (u == length)
+              for (int t = 8; t <= 8 + rise; t++)
+                place(x, t, z, t == 9 && rise > 2 ? sash : masonry);
+          }
+          if (z == 3 && bay == 0) {
+            for (int t = 0; t <= 7; t++)
+              place(x, t, 4, t == 0 ? PLINTH : t == 7 ? LIMESTONE : masonry);
+            place(x, 5, 4, "andesite_casing");
+            if (dir == freightSide && u == length) place(x,5,4,masonry);
+            else if (u > 5) lampBlock(x, 5, 3);
+          }
+          if (bay == 0 && u < length && z > -8 && (z < 3 || dir != freightSide))
+            lintel(x, 7, z, false);
+        }
+        if (door) {
+          lintel(x, 4, 4, true);
+          part(x, 5, 4, DEEPSLATE_TILE_SLAB, roof + "_slab");
+          part(x, 5, 5, DEEPSLATE_TILE_SLAB, roof + "_slab");
+        }
+      }
+      for (int u = 5; u <= length + 1; u++)
+        for (int z = -9; z <= 4; z++) {
+          int rise = Math.min(z + 9, 4 - z);
+          int x = dir * u;
+          if (rise == 6)
+            place(x, 8 + rise, z, u > 5 && u < length ? "horizontal_framed_glass" : roof + "s");
+          else slope(x, 8 + rise, z, z < -3 ? Direction.SOUTH : Direction.NORTH);
+          if ((z == -8 || z == 3) && u <= length) place(x, 8, z, masonry);
+        }
+      // Leave both wings open for player machinery. The flue shares
+      // the back wall so its foundation stays outside the work floor.
+      for (int u = 7; u <= length - 2; u += 4) lampBlock(dir * u, 6, -8);
+      if (length > 14) {
+        int centre = (length - 3) * dir;
+        for (int t = 0; t <= 19; t++)
+          for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+              if (dx == 0 && dz == 0) {
+                b(centre, t, -9, AIR);
+                continue;
+              }
+              place(
+                  centre + dx,
+                  t,
+                  -9 + dz,
+                  t == 19 || t == 16 || t == 11 ? PLINTH : t == 18 ? LIMESTONE : masonry);
+            }
+      }
+    }
+
+    void windingHouse() {
+      for (int x = -5; x <= 5; x++)
+        for (int z = -8; z <= 5; z++) {
+          boolean face = z == 5 || z == -8;
+          boolean edge = Math.abs(x) == 5;
+          if (!face && !edge) continue;
+          int dist = face ? Math.abs(x) : Math.abs(z + 2);
+          boolean pier = edge && face || dist == 3 || dist == 5;
+          for (int t = 0; t <= 17; t++) {
+            if (face && z == 5 && dist <= 2 && t <= 3) continue;
+            if (edge && z <= 1 && z >= -4 && t <= 4) continue;
+            String material =
+                t == 0
+                    ? PLINTH
+                    : t == 6 || t == 16
+                        ? LIMESTONE
+                        : t == 7 || t == 17
+                            ? FRAME
+                            : !pier && ((t >= 2 && t <= 4) || (t >= 9 && t <= 14)) ? sash : masonry;
+            if (face && z == 5 && dist <= 2 && t <= 5) material = t == 4 ? FRAME : masonry;
+            if (edge && !face && t >= 9 && t <= 14
+                && (dist == 4 && t <= 11 || dist <= 2 && t >= 13)) material = masonry;
+            place(x, t, z, material);
           }
         }
-      // A broken-up perimeter and paired lamp posts mark the way in.
-      for (int f : new int[] {-1, 1}) {
-        int last = kind == Kind.COPPER && f < 0 ? 8 : 10;
-        for (int i = 5; i <= last; i++) {
-          int x = i * f;
-          if (i == 5 || i == last) {
-            b(x, 0, 10, kind == Kind.COPPER ? iron : COBBLESTONE);
-            b(x, 1, 10, kind == Kind.COPPER ? rim : log);
-            b(x, 2, 10, LANTERN);
-          } else v(x, 0, 10, run(kind == Kind.COPPER ? IRON_BARS : SPRUCE_FENCE, true));
+      for (int a : new int[] {-1, 1}) {
+        for (int x : new int[] {3, 5})
+          for (int t = 0; t <= 17; t++) {
+            if (x == 3 && (t == 2 || t == 3)) {
+              part(x * a, t, 6, iron, "metal_girder");
+              if (t == 3) lampBlock(x * a, t, 5);
+            } else if (t == 15 && x == 5) {
+              place(x * a, t, 6, "brass_casing");
+              lampBlock(x * a, t, 5);
+            } else {
+              place(x * a, t, 6,
+                  t == 0 || t == 17 ? PLINTH : t == 6 || t == 16 ? LIMESTONE : masonry);
+            }
+          }
+        for (int z = -7; z <= 4; z++) for (int t : new int[] {7, 15}) lintel(a * 4, t, z, false);
+        if (!MineEquipment.AVAILABLE) {
+          for (int t = 6; t < 15; t++) part(a * 2, t, 0, CHAIN, "metal_girder");
+          place(a * 2, 15, 0, FRAME);
         }
-        for (int i = 0; i < 4; i++)
-          if (rand(f, i, 4) != 0) b(f * (7 + i), 0, 9, i == 0 ? BARREL : COBBLESTONE_SLAB);
+        for (int z = -3; z <= 2; z++) {
+          place(a * 3, 0, z, FRAME);
+          place(a * 3, 1, z, sash);
+        }
+      }
+      for (int x = -6; x <= 6; x++) {
+        int rise = 6 - Math.abs(x);
+        for (int z = -9; z <= 7; z++) {
+          if (Math.abs(x) < 6 && (z == -8 || z == 5))
+            for (int t = 0; t < rise; t++)
+              place(
+                  x, 18 + t, z, t == 0 ? LIMESTONE : Math.abs(x) <= 1 && t <= 3 ? FRAME : masonry);
+          if (x == 0) place(x, 18 + rise, z, roof + "s");
+          else slope(x, 18 + rise, z, x < 0 ? Direction.EAST : Direction.WEST);
+        }
+        if (Math.abs(x) <= 3) {
+          for (int z = 6; z <= 7; z++) part(x, 5, z, DEEPSLATE_TILE_SLAB, roof + "_slab");
+          if (Math.abs(x) == 3)
+            part(x, 4, 6, iron, "metal_girder", "x", "true", "bottom", "true", "top", "true");
+          else lintel(x, 4, 6, true);
+        }
+        if (Math.abs(x) <= 5) for (int z = -7; z <= 4; z++) place(x, 17, z, METAL);
+      }
+      part(0, 20, 5, trim, "brass_encased_shaft", "axis", "z");
+      part(0, 20, 6, trim, "flywheel", "axis", "z");
+      for (int x = -3; x <= 3; x++) {
+        place(x, 0, -3, FRAME);
+        place(x, 1, -3, sash);
       }
     }
 
-    // Abandoned workshops have no rotational source. The Create machines are real
-    // blocks that players can reconnect, separate from the independent lift.
-    void machine(int x, int t, int z, String id, String... args) {
-      var state = MineEquipment.part(id, args);
-      if (state != null) v(x, t, z, state);
-    }
-
-    void decorateWorks() {
-      boolean wet = kind == Kind.FLOOD, mill = kind == Kind.COPPER;
-      int c = wet ? -9 : mill ? 13 : 12, front = mill || wet ? 4 : 3;
-      int eave = mill ? 6 : 3;
-      String casing = wet ? "copper_casing" : mill ? "brass_casing" : "andesite_casing";
-      int wheelY = mill ? 20 : wet ? 8 : 16;
-      machine(0, wheelY, wet ? 5 : 6, "flywheel", "axis", "z");
-      machine(0, wheelY, wet ? 4 : 5, "andesite_encased_shaft", "axis", "z");
-      // A visible winding train over the loading door.
-      for (int f : new int[] {-1, 1}) {
-        for (int t = 0; t <= eave; t++)
-          machine(c + 2 * f, t, front + 1, t == 0 || t == 3 || t == eave ? casing : "metal_girder");
-        machine(c + f, 4, front + 1, "cogwheel", "axis", "z");
-        machine(c + f, 4, front - 1, "shaft", "axis", "z");
-        machine(c + f, 4, front, "andesite_encased_shaft", "axis", "z");
-        machine(c + f, 4, front - 2, "gearbox", "axis", "y");
-      }
-      machine(c, 5, front, "brass_encased_shaft", "axis", "z");
-      machine(c, 5, front + 1, "large_cogwheel", "axis", "z");
-      machine(c, 5, front - 1, "shaft", "axis", "z");
-      machine(c, 5, front - 2, "gearbox", "axis", "y");
-      for (int j = -1; j <= 1; j++) machine(c + j, 3, front + 1, "metal_girder", "x", "true");
-      int side = wet ? -1 : 1;
-      int wallX = c + side * (mill || wet ? 4 : 3);
-      for (int z = -2; z <= 0; z++)
-        for (int t = 1; t <= 2; t++)
-          machine(wallX, t, z, wet ? "weathered_iron_window" : "framed_glass");
-      for (int z = -3; z <= 1; z++) machine(wallX, 3, z, "metal_girder", "z", "true");
-      // Side service bay, different equipment at each mine.
-      if (wet) {
-        for (int x = 5; x <= 8; x++)
-          machine(x, 2, -3, "fluid_pipe", "east", "true", "west", "true");
-        machine(9, 2, -3, "fluid_pipe", "west", "true", "down", "true");
-        machine(9, 1, -3, "mechanical_pump", "facing", "up");
-        machine(9, 0, -3, "fluid_pipe", "up", "true", "down", "true");
-        for (int x = -2; x <= 2; x++)
-          machine(
-              c + x,
-              1,
-              -4,
-              x == 0 ? "mechanical_pump" : "fluid_pipe",
-              "facing",
-              "east",
-              "east",
-              "true",
-              "west",
-              "true");
-        for (int i : new int[] {-2, 2}) machine(c + i, 0, -4, "copper_casing");
-        machine(c, 1, -3, "red_valve_handle", "facing", "south");
+    void oreHouse() {
+      int c = freightX;
+      int crown = 11;
+      int r = MineEquipment.AVAILABLE ? 4 : 2;
+      for (int x = -r; x <= r; x++)
+        for (int z = -r; z <= r; z++) {
+          if (Math.abs(x) < r && Math.abs(z) < r) {
+            fill(c + x, 0, z, c + x, crown, z, AIR);
+            continue;
+          }
+          boolean corner = Math.abs(x) == r && Math.abs(z) == r;
+          for (int t = -1; t <= crown; t++) {
+            if (z == r && Math.abs(x) <= 1 && t >= 2 && t <= 4) continue;
+            String face =
+                t <= 0 || t == 5 || t == crown ? FRAME : t == crown - 1 ? LIMESTONE : corner ? masonry : sash;
+            place(c + x, t, z, face);
+          }
+        }
+      int roofRadius = Math.max(3, r);
+      for (int x = -roofRadius; x <= roofRadius; x++)
+        for (int z = -roofRadius; z <= roofRadius; z++) {
+          int rise = roofRadius - Math.abs(x);
+          if (Math.abs(z) == r) for (int n = 0; n < rise; n++) place(c + x, crown + 1 + n, z, masonry);
+          if (x == 0) place(c, crown + 1 + rise, z, roof + "s");
+          else slope(c + x, crown + 1 + rise, z, x < 0 ? Direction.EAST : Direction.WEST);
+        }
+      // Close the roof valley where the short wing meets the ore house.
+      if (MineEquipment.AVAILABLE)
+        for (int z : new int[]{-3,-2})
+          for (int t : new int[]{12,13}) place(c-4*freightSide,t,z,roof+"s");
+      if (MineEquipment.AVAILABLE) {
+        // Match the continuous light stone belt and unlettered freight lintel.
+        for (int i=-r;i<=r;i++)
+          for (int edge : new int[]{-r,r}) {
+            place(c+i,4,edge,LIMESTONE);
+            place(c+edge,4,i,LIMESTONE);
+          }
       } else {
-        int rear = mill ? -3 : -2;
-        for (int x = -2; x <= 2; x++)
-          machine(c + x, 3, rear - 1, x == 0 ? "gearbox" : "shaft", "axis", x == 0 ? "y" : "x");
-        machine(c, 0, rear, "depot");
-        machine(c, 2, rear, "mechanical_press", "facing", "south");
-        machine(c, 2, rear - 1, "brass_encased_shaft", "axis", "z");
-        for (int t = 0; t <= 2; t++) machine(c + 2, t, rear, t == 1 ? "metal_girder" : casing);
-        machine(c + 2, 3, rear, "flywheel", "axis", "z");
-        machine(c - 2, 0, rear, casing);
-        machine(c - 2, 1, rear, "mechanical_drill", "facing", "south");
-      }
-      // Gearbox and flywheel flank the lift, clear of the ladder and call buttons.
-      int a = wet ? 4 : mill ? 6 : 5;
-      for (int f : new int[] {-1, 1}) {
-        int x = a * f;
-        machine(x, 0, 4, "industrial_iron_block");
-        machine(x, 1, 4, casing);
-        machine(x, 2, 4, "gearbox", "axis", "y");
-        machine(x, 2, 5, f < 0 ? "flywheel" : "large_cogwheel", "axis", "z");
-        machine(x, 3, 4, casing);
-        machine(x, 2, 3, "shaft", "axis", "z");
+        for (int x : new int[]{-1,1}) {
+          for (int z : new int[]{-1,1}) place(c+x,11,z,FRAME);
+          place(c+2*x,4,r,"brass_casing");
+          lampBlock(c+2*x,4,r-1);
+        }
+        for (int x=-1;x<=1;x++) place(c+x,1,r,sash);
+        v(c, 5, 3, SPRUCE_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, Direction.SOUTH));
+        signText(c, h + 5, 3, "ORE HOIST", "Automatic", "Freight", "only");
+        place(18 * freightSide, 0, 4, FRAME);
+        place(18 * freightSide, 1, 4, "brass_casing");
+        v(18 * freightSide, 2, 4, SPRUCE_SIGN.defaultBlockState());
+        signText(18 * freightSide, h + 2, 4, "STATUS", "Right-click", "block below", "");
       }
     }
 
-    void siding() {
-      boolean ns = kind == Kind.COPPER;
-      int lo = ns ? -9 : kind == Kind.PINE ? -10 : -13;
-      int hi = ns ? 8 : kind == Kind.PINE ? 13 : 12;
-      // Leave an extension pad beyond both ends, with three-wide, four-high clearance.
-      for (int u = lo - 2; u <= hi + 2; u++) {
-        for (int v = -1; v <= 1; v++) {
-          int x = ns ? -11 + v : u, z = ns ? u : 7 + v;
-          fill(x, 0, z, x, 3, z, AIR);
-          if (ns || u < lo || u > hi || v != 0)
-            b(x, -1, z, ns ? ANDESITE : kind == Kind.FLOOD ? DARK_OAK_PLANKS : COARSE_DIRT);
-          if (v == 0 && u >= lo && u <= hi) rail(x, h, z, !ns);
+    // The siding stays open for player-built transfer equipment.
+    void platform() {
+      int f = freightSide;
+      for (int a : new int[]{-18, 18}) {
+        place(a*f, 0, 11, FRAME);
+        for (int t : new int[]{1,2}) {
+          place(a*f, t, 11, "track_signal");
+          var signal = world.getBlockEntity(s.at(a*f, h+t, 11));
+          if (signal != null) signal.getPersistentData().putBoolean("descent_mines:unbound", true);
         }
       }
+      for (int a = 16; a <= 17; a++) {
+        place(a * freightSide, 0, 11, FRAME);
+        place(a * freightSide, 1, 11, a == 17 ? "track_station" : "brass_casing");
+      }
+      v(16 * freightSide, 2, 11, SPRUCE_SIGN.defaultBlockState());
+      signText(16 * freightSide, h + 2, 11, "ORE EXPRESS", "Click: route", "Sneak: run", "or stop");
     }
 
     void build() {
       yard();
-      switch (kind) {
-        case PINE -> timber();
-        case COPPER -> foundry();
-        case FLOOD -> pumps();
-      }
-      if (MineEquipment.AVAILABLE) decorateWorks();
-      siding();
-      // The drop and ladder are guarded on three sides. The call panel faces the approach.
-      int a = kind.rx, b = kind.rz;
-      Block fence = kind == Kind.COPPER ? IRON_BARS : SPRUCE_FENCE;
-      for (int x = -a; x <= a; x++)
-        for (int z = -b; z <= b; z++) {
-          if (Math.abs(x) < a && Math.abs(z) < b) continue;
-          if (z == b && Math.abs(x) <= 2) continue;
-          if (!world.getBlockState(s.at(x, h, z)).isAir()) continue;
-          if (Math.abs(x) == a && Math.abs(z) == b) b(x, 0, z, kind == Kind.COPPER ? iron : log);
-          else v(x, 0, z, run(fence, Math.abs(z) == b));
-        }
-    }
+      wing(-freightSide, 17);
+      wing(freightSide, 13);
+      windingHouse();
+      oreHouse();
+      for (int c : new int[]{0, freightX})
+        for (int x = -2; x <= 2; x++)
+          for (int z = -2; z <= 2; z++)
+            place(c+x, -1, z, Math.max(Math.abs(x),Math.abs(z)) == 2 ? FRAME : METAL);
+      b(-2, 0, 7, RestorationBench.BLOCK.get());
+      v(-3, 1, 7, SPRUCE_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, Direction.SOUTH));
+      signText(-3, h + 1, 7, RestorationBench.INSTRUCTIONS);
+      for(int x=-PAD;x<=PAD;x++){
+        for(int dz=-3;dz<=3;dz++)
+          place(x,-1,TRACK_Z+dz,Math.abs(dz)<=1?"cut_scoria":"polished_cut_andesite");
 
-    // Two layer spoked wheel in front of the top beam, with a projecting axle.
-    void wheel(int cy, int z, int r, boolean metal) {
-      Block tire = metal ? rim : dark, spoke = metal ? WAXED_EXPOSED_CUT_COPPER : log;
-      for (int i = -r; i <= r; i++)
-        for (int j = -r; j <= r; j++) {
-          double d = Math.hypot(i, j);
-          if (d > r + .41) continue;
-          if (d >= r - .72) {
-            b(i, cy + j, z - 1, metal ? iron : SPRUCE_WOOD);
-            b(i, cy + j, z, tire);
-            if (i == 0 || j == 0 || Math.abs(i) == Math.abs(j))
-              b(i, cy + j, z, metal ? WAXED_CHISELED_COPPER : STRIPPED_DARK_OAK_LOG);
-          } else if (i == 0 || j == 0 || Math.abs(i) == Math.abs(j)) {
-            if (metal) b(i, cy + j, z, spoke);
-            else v(i, cy + j, z, along(spoke, j == 0 ? Direction.Axis.X : Direction.Axis.Y));
-          }
-        }
-      fill(0, cy, -3, 0, cy, z, metal ? iron : dark);
-      if (r > 3)
-        for (int i : new int[] {-1, 1}) {
-          b(i, cy, z, metal ? WAXED_CHISELED_COPPER : STRIPPED_DARK_OAK_LOG);
-          b(0, cy + i, z, metal ? WAXED_CHISELED_COPPER : STRIPPED_DARK_OAK_LOG);
-        }
-      if (metal) b(0, cy, z + 1, CHISELED_DEEPSLATE);
-      else end(0, cy, z + 1, STRIPPED_OAK_LOG);
-      for (int i : new int[] {-2, 2}) fill(i, 0, 0, i, cy - 1, 0, CHAIN);
-    }
-
-    void timber() {
-      // Three-block deep paired legs taper inwards under the wheel bearings.
-      for (int f : new int[] {-1, 1}) {
-        for (int side : new int[] {-3, 3}) {
-          for (int t = 0; t <= 15; t++) {
-            int a = 7 - t / 3;
-            for (int j = 0; j <= 1; j++) b(f * (a + j), t, side, t == 0 ? COBBLED_DEEPSLATE : dark);
-            b(f * a, t, side + 1, log);
-            if (t % 3 == 2 && t < 14)
-              v(
-                  f * (a + 1),
-                  t + 1,
-                  side + 1,
-                  steps(SPRUCE_STAIRS, f == 1 ? Direction.WEST : Direction.EAST, false));
-          }
-          for (int j = 0; j < 4; j++) b((3 + j) * f, 5 + j, side, STRIPPED_DARK_OAK_LOG);
-        }
-        for (int t : new int[] {1, 7, 13}) {
-          int x = f * (7 - t / 3);
-          for (int z = -4; z <= 4; z++) end(x, t, z, SPRUCE_WOOD);
-          end(x, t, 5, STRIPPED_OAK_LOG);
-        }
-        fill(f * 3, 0, -2, f * 3, 7, -2, log);
-        fill(f * 3, 0, 2, f * 3, 7, 2, log);
       }
-      for (int z : new int[] {-3, 3})
-        for (int t : new int[] {7, 13, 16}) {
-          int w = 7 - t / 3 + 1;
-          cross(-w, w, t, z, SPRUCE_WOOD);
-          cross(-w, w, t, z + 1, log);
-          for (int f : new int[] {-1, 1}) end(f * w, t, z + 2, STRIPPED_OAK_LOG);
-        }
-      for (int f : new int[] {-1, 1}) {
-        light(4 * f, 6, 4, 2);
-        for (int i = 0; i < 4; i++) b(f * (2 + i), 11 - i, 2, SPRUCE_WOOD);
-        b(f * 3, 12, 4, COBWEB);
-      }
-      wheel(16, 5, 4, false);
-      house(12, -1, 3, 4, 4, SPRUCE_PLANKS, false);
-      for (int x = -10; x <= 13; x++) {
-        b(x, -1, 7, rand(x, 6, 4) == 0 ? SPRUCE_PLANKS : COARSE_DIRT);
-      }
-      for (int x : new int[] {-9, -8, -7, -6}) {
-        b(x, 0, 5, BARREL);
-        if (x <= -8) b(x, 1, 5, BARREL);
-      }
-      b(-7, 1, 5, LANTERN);
-      for (int i = 0; i < 5; i++) {
-        v(-10, 0, i - 2, along(STRIPPED_DARK_OAK_LOG, Direction.Axis.Z));
-        v(-11, 0, i - 2, along(log, Direction.Axis.Z));
-        v(-10, 1, i - 2, along(log, Direction.Axis.Z));
-      }
-      for (int i = 0; i < 7; i++) if (i != 3) v(-8 - i % 2, 0, i - 4, leaf(SPRUCE_LEAVES));
-    }
-
-    void foundry() {
-      // Twin masonry shear legs with stepped shoulders, copper straps and inspection decks.
-      for (int f : new int[] {-1, 1}) {
-        for (int t = 0; t <= 23; t++) {
-          int w = 8 - Math.min(3, t / 5);
-          for (int z : new int[] {-3, 3}) {
-            for (int j = 0; j < 3; j++) b(f * (w - j), t, z, j == 1 ? DEEPSLATE_BRICKS : iron);
-            fill(f * (w - 1), t, z - 1, f * (w - 1), t, z + 1, DEEPSLATE_TILES);
-            b(f * (w - 2), t, z + 1, t % 5 == 1 ? WAXED_CHISELED_COPPER : green);
-            if (t % 5 == 0)
-              for (int j = -1; j <= 2; j++)
-                b(f * (w - j), t, z + 1, j == 1 ? rim : WAXED_EXPOSED_CUT_COPPER);
-            if (t % 5 == 4 && t < 15)
-              v(
-                  f * w,
-                  t + 1,
-                  z,
-                  steps(
-                      POLISHED_DEEPSLATE_STAIRS, f == 1 ? Direction.WEST : Direction.EAST, false));
-          }
-          if (t % 5 == 0 || t == 23)
-            for (int z = -4; z <= 4; z++) b(f * w, t, z, t == 23 ? green : iron);
-          if (t > 2 && t < 20) b(f * (w - 1), t, Math.floorMod(t, 6) - 3, rim);
-        }
-        for (int z : new int[] {-3, 3}) {
-          b(f * 5, 24, z, CHISELED_DEEPSLATE);
-          fill(f * 6, 23, z - 1, f * 6, 24, z + 1, green);
-          b(f * 6, 25, z, LANTERN);
-        }
-      }
-      for (int t : new int[] {7, 14}) {
-        fill(-6, t, 2, 6, t, 4, iron);
-        for (int x = -6; x <= 6; x++) {
-          b(x, t, 5, x % 3 == 0 ? WAXED_CHISELED_COPPER : rim);
-          if (x % 3 == 0) b(x, t + 1, 5, green);
-          else v(x, t + 1, 5, run(IRON_BARS, true));
-        }
-        for (int f : new int[] {-1, 1}) {
-          light(3 * f, t - 1, 5, 1);
-          b(f * 4, t - 1, 4, WAXED_EXPOSED_CUT_COPPER);
-        }
-      }
-      for (int f : new int[] {-1, 1}) {
-        fill(f * 3, 0, 1, f * 3, 6, 3, DEEPSLATE_BRICKS);
-        fill(f * 3, 0, 4, f * 3, 5, 4, iron);
-        for (int t : new int[] {0, 4, 6}) b(f * 3, t, 4, rim);
-      }
-      fill(-5, 19, 1, 5, 19, 3, iron);
-      wheel(20, 5, 5, true);
-      house(13, -1, 4, 5, 7, BRICKS, false);
-      // Square flue, open top, projecting cap and a patched steam main.
-      for (int j = 0; j < 17; j++)
-        for (int x = 13; x <= 15; x++)
-          for (int z = -6; z <= -4; z++)
-            b(x, j, z, (x == 14 && z == -5) ? AIR : j == 15 || j == 10 ? MUD_BRICKS : BRICKS);
-      for (int x = 12; x <= 16; x++)
-        for (int z = -7; z <= -3; z++)
-          if (x == 12 || x == 16 || z == -7 || z == -3) b(x, 16, z, BRICK_SLAB);
-
-      for (int x = 6; x <= 14; x++) b(x, 5, -1, x % 3 == 0 ? rim : green);
-      for (int z = -2; z <= 3; z++) b(-8, 0, z, z % 2 == 0 ? WAXED_EXPOSED_COPPER : BARREL);
-      fill(9, 0, 6, 11, 0, 6, BARREL);
-      b(10, 1, 6, LANTERN);
-    }
-
-    void pumps() {
-      house(-9, -1, 4, 5, 4, MOSSY_STONE_BRICKS, true);
-      for (int f : new int[] {-1, 1}) {
-        for (int z : new int[] {-4, 3}) {
-          fill(f * 4, 0, z, f * 4, 11, z, STONE_BRICKS);
-          fill(f * 5, 0, z, f * 5, 8, z, wall);
-          fill(f * 3, 0, z, f * 3, 11, z, dark);
-          for (int t : new int[] {0, 4, 9}) b(4 * f, t, z, CHISELED_STONE_BRICKS);
-        }
-        for (int z = -4; z <= 3; z++) {
-          b(f * 4, 6, z, log);
-          b(f * 4, 10, z, dark);
-          if (z < 3)
-            for (int t = 1; t < 6; t++) b(f * 4, t, z, z == -1 ? CYAN_STAINED_GLASS : STONE_BRICKS);
-        }
-        light(3 * f, 4, 4, 1);
-        b(3 * f, 5, 4, log);
-      }
-      for (int t : new int[] {5, 11}) {
-        cross(-4, 4, t, 3, log);
-        cross(-4, 4, t, 2, dark);
-      }
-      for (int x = -5; x <= 5; x++)
-        for (int z = -5; z <= 5; z++) {
-          int t = 14 - (x + 5) / 2;
-          b(x, t, z, z == 5 ? SPRUCE_WOOD : DEEPSLATE_TILES);
-          b(x, t + 1, z, SNOW);
-          if (x % 2 == 0 && x < 5) b(x, t - 1, z, log);
-        }
-      wheel(8, 4, 3, false);
-      for (int x = 6; x <= 13; x++)
-        for (int z = -5; z <= 6; z++) {
-          int edge = Math.min(Math.min(x - 6, 13 - x), Math.min(z + 5, 6 - z));
-          if (edge == 0 && rand(x, z, 3) == 0) continue;
-          b(x, -2, z, BLUE_ICE);
-          b(x, -1, z, edge == 0 || rand(x, z, 6) < 2 ? PACKED_ICE : WATER);
-          if (edge == 0 && rand(x, z, 3) == 2) b(x, 0, z, SNOW);
-        }
-      for (int z = -7; z <= 3; z++) {
-        int ht = 1 + rand(z, 3, 4);
-        fill(13, 0, z, 13, ht, z, PACKED_ICE);
-        b(13, ht + 1, z, SNOW);
-        if (z % 2 == 0) b(12, 0, z, BLUE_ICE);
-      }
-      fill(5, 2, -3, 9, 2, -3, green);
-      fill(9, 0, -3, 9, 2, -3, WAXED_WEATHERED_COPPER);
-      b(8, 2, -3, rim);
-      b(-5, 0, 5, BARREL);
-      for (int x = -13; x <= 12; x++) {
-        b(x, -1, 7, x % 4 == 0 ? STRIPPED_DARK_OAK_LOG : DARK_OAK_PLANKS);
-      }
-    }
-
-    // A working side building with boarded window bays and a gabled roof.
-    void house(int cx, int cz, int w, int d, int tall, Block material, boolean snow) {
-      boolean mill = material == BRICKS;
-      int front = cz + d;
-      Block stud = mill ? MUD_BRICKS : dark,
-          roof = mill ? DEEPSLATE_TILES : snow ? SPRUCE_WOOD : DARK_OAK_PLANKS;
-      fill(cx - w, -1, cz - d, cx + w, -1, front, COBBLED_DEEPSLATE);
-      for (int x = -w; x <= w; x++)
-        for (int z = -d; z <= d; z++) {
-          if (Math.abs(x) < w && Math.abs(z) < d) {
-            b(cx + x, -1, cz + z, SPRUCE_PLANKS);
-            continue;
-          }
-          boolean corner = Math.abs(x) == w && Math.abs(z) == d;
-          for (int t = 0; t < tall; t++) {
-            Block m = corner || t == tall - 1 ? stud : t == 0 ? COBBLESTONE : material;
-            if (snow && !corner && rand(x + t, z, 4) == 0) m = STONE_BRICKS;
-            if (z == d && Math.abs(x) <= 1 && t < 3) m = AIR;
-            else if (!corner
-                && t >= 1
-                && t <= (mill ? 4 : 2)
-                && (Math.abs(z) == d && Math.abs(x) == w - 1
-                    || Math.abs(x) == w && Math.abs(z) <= 1)) m = GRAY_STAINED_GLASS;
-            b(cx + x, t, cz + z, m);
-          }
-        }
-      for (int x = -w - 1; x <= w + 1; x++) {
-        int rise = w + 1 - Math.abs(x);
-        for (int z = -d - 1; z <= d + 1; z++) {
-          if (Math.abs(z) <= d && rise > 0 && (Math.abs(z) == d || Math.abs(x) == w))
-            fill(
-                cx + x,
-                tall,
-                cz + z,
-                cx + x,
-                tall + rise - 1,
-                cz + z,
-                Math.abs(x) == w ? stud : material);
-          if (x < 0 && z < 0 && z >= -2 && x == -2 && !snow) continue;
-          if (x == 0) b(cx + x, tall + rise, cz + z, roof);
-          else
-            v(
-                cx + x,
-                tall + rise,
-                cz + z,
-                steps(
-                    mill ? DEEPSLATE_TILE_STAIRS : snow ? SPRUCE_STAIRS : DARK_OAK_STAIRS,
-                    x < 0 ? Direction.EAST : Direction.WEST,
-                    false));
-          if (Math.abs(z) == d + 1 && rise > 0) b(cx + x, tall + rise - 1, cz + z, stud);
-          if (snow) {
-            b(cx + x, tall + rise, cz + z, roof);
-            b(cx + x, tall + rise + 1, cz + z, SNOW);
-          }
-        }
-      }
-      cross(cx - w, cx + w, tall - 1, front + 1, mill ? STRIPPED_DARK_OAK_LOG : log);
-      for (int f : new int[] {-1, 1}) {
-        b(cx + f * (w - 1), 2, front - 1, OCHRE_FROGLIGHT);
-        fill(cx + f * 2, 0, front + 1, cx + f * 2, 3, front + 1, stud);
-        b(cx + f * 2, 4, front + 1, mill ? BRICK_SLAB : SPRUCE_SLAB);
-        b(cx + f * (w - 1), 0, front + 1, STONE_BRICK_SLAB);
-      }
-      cross(cx - 2, cx + 2, 3, front + 1, log);
-      b(cx, tall + 1, front - 1, OCHRE_FROGLIGHT);
-      b(cx, tall + 1, front, ORANGE_STAINED_GLASS);
-      light(cx, 2, front + 1, 0);
-      b(cx - 1, 0, cz - d + 1, CRAFTING_TABLE);
-      b(cx + 1, 0, cz - d + 1, FURNACE);
-      b(cx, 1, cz - d + 1, COBWEB);
-      b(cx - 1, 0, cz + 1, BARREL);
-      b(cx - 1, 1, cz + 1, LANTERN);
-      b(cx + (snow ? 3 : 2), 0, front + (snow ? 1 : 2), BARREL);
-      b(cx + (snow ? 3 : 2), 1, front + (snow ? 1 : 2), LANTERN);
     }
   }
 
@@ -1412,6 +1621,12 @@ public final class MineWorks {
     for (int z = a; z <= b; z++) detail(x, t, z, along(block, Direction.Axis.Z));
   }
 
+  // The shaft owner places the full frame. Adjacent chunks can decorate later.
+  private boolean insideOreShaft(int x, int z) {
+    int radius = MineEquipment.AVAILABLE ? 5 : 2;
+    return Math.abs(x - s.freightCenter()) <= radius && Math.abs(z) <= radius;
+  }
+
   private void cistern() {
     // Carve two flooded chambers from a solid shell. Keep the approaches open
     // before building piers, braces and handrails so none are cut away later.
@@ -1423,6 +1638,8 @@ public final class MineWorks {
       for (int z = Math.max(z0, -2); z <= Math.min(z1, 23); z++) {
         int ax = Math.abs(x), az = Math.abs(z - 10);
         if (ax < 8) continue;
+        // The ore shaft continues straight through the roof of the cistern.
+        if (insideOreShaft(x, z)) continue;
         int edge = Math.min(Math.min(ax - 8, 28 - ax), Math.min(z + 2, 23 - z));
         int rough = grain(x >> 1, 13, z >> 1, 3);
         int cut = Math.min(3, Math.max(0, 3 - edge));
@@ -1581,55 +1798,10 @@ public final class MineWorks {
     if (state != null) detail(x, offset, z, state);
   }
 
-  // One air block between matching interfaces. Create handles the handshake,
-  // carriage inventory, backpressure and disconnect, with gravity driving the chutes.
-  private void freightBay(int x, boolean unload) {
-    int z = kind == Kind.COPPER ? 5 : 7;
-    int bin = unload ? 0 : 4;
-    equipment(x, 2, z, "portable_storage_interface", "facing", "south");
-    equipment(x, unload ? 1 : 3, z, "chute", "facing", "down");
-    equipment(x, bin, z, "item_vault", "axis", "x");
-    // Recess the output to the side so even the locomotive's outside
-    // ladders pass through the full five-block loading gauge.
-    equipment(unload ? x + 1 : x, bin, unload ? z : z + 1,
-        "andesite_funnel", "facing", unload ? "east" : "south",
-        "extracting", Boolean.toString(unload));
-    detail(x, 2, z + 1, AIR);
-    if (unload) {
-      equipment(x + 1, -1, z, "depot");
-      detail(x, 3, z, OCHRE_FROGLIGHT);
-    } else {
-      equipment(x, 0, z, "industrial_iron_block");
-      detail(x, 1, z, OCHRE_FROGLIGHT);
-    }
-    for (int i : new int[] {-1, 1})
-      detail(x + i, -1, z + 1, unload ? WAXED_OXIDIZED_CUT_COPPER : WAXED_CUT_COPPER);
-  }
-
   private void machineShop(int half) {
     if (!MineEquipment.AVAILABLE) return;
     boolean wet = kind == Kind.FLOOD, mill = kind == Kind.COPPER;
     String casing = wet ? "copper_casing" : mill ? "brass_casing" : "andesite_casing";
-    for (int f : new int[] {-1, 1}) {
-      int x = f * (half - 3);
-      if (track.narrow()) {
-        // Close the old decorative machine alcove behind the working freight gear.
-        clip(x - 1, y, 4, x + 1, y + 4, 4, wall);
-        for (int j = -1; j <= 1; j++) detail(x + j, 3, 4, mill
-            ? WAXED_CUT_COPPER : STRIPPED_SPRUCE_LOG);
-        continue;
-      }
-      equipment(x, 0, 4, casing);
-      equipment(x, 1, 4, wet ? "mechanical_pump" : "mechanical_drill", "facing", "south");
-      equipment(x, 1, 3, "andesite_encased_shaft", "axis", "z");
-      equipment(x, 1, 2, "gearbox", "axis", "y");
-      equipment(x, 2, 4, "metal_girder", "x", "true");
-      for (int n : new int[] {-1, 1}) {
-        equipment(x + n, 2, 4, "metal_girder", "x", "true");
-        equipment(x + n, 3, 4, casing);
-      }
-      equipment(x, 3, 4, "flywheel", "axis", "z");
-    }
     // Framed machine bank opposite the boarding gate.
     int bank = mill ? 15 : 14;
     for (int x = -2; x <= 2; x++) {
@@ -1712,7 +1884,7 @@ public final class MineWorks {
             2,
             rear,
             verticalFace(
-                industrial ? WAXED_WEATHERED_COPPER_TRAPDOOR : SPRUCE_TRAPDOOR, Direction.SOUTH));
+                industrial ? WAXED_WEATHERED_COPPER_TRAPDOOR : SPRUCE_TRAPDOOR, Direction.NORTH));
       }
     }
     for (int x : new int[] {-half + 1, -half + 6, half - 6, half - 1}) {
@@ -1762,11 +1934,11 @@ public final class MineWorks {
             0,
             goods,
             j == 0 ? BARREL : kind == Kind.COPPER ? WAXED_WEATHERED_COPPER : SPRUCE_PLANKS);
-        if (!track.narrow()) detail(xx + j, 0, 4, j == 0 ? CRAFTING_TABLE : BARREL);
+        if (!MineEquipment.AVAILABLE) detail(xx + j, 0, 4, j == 0 ? CRAFTING_TABLE : BARREL);
       }
       detail(xx, 1, goods, BARREL);
       detail(xx - 1, 1, goods, LANTERN);
-      if (!track.narrow()) detail(xx + 1, 1, 4, LANTERN);
+      if (!MineEquipment.AVAILABLE) detail(xx + 1, 1, 4, LANTERN);
       detail(xx, 2, goods, COBWEB);
       for (int z = -3; z <= 2; z++) {
         detail(f * (half - 1), 3, z, industrial ? WAXED_WEATHERED_CUT_COPPER : DARK_OAK_WOOD);
@@ -1855,7 +2027,7 @@ public final class MineWorks {
       var iron = MineEquipment.part("industrial_iron_block");
       if (iron != null) for (int x : new int[] {-1, 1}) set(x, h, -b, iron);
     }
-    // Keep the ladder against a continuous backing and the chains free through every ring.
+    // Keep the chains free through every ring.
     put(-2, h, -2, strut);
     for (int x : new int[] {-2, 2}) put(x, h, 0, CHAIN);
   }
@@ -1864,32 +2036,6 @@ public final class MineWorks {
     boolean pine = kind == Kind.PINE, metal = kind == Kind.COPPER;
     Block band = metal ? WAXED_CUT_COPPER : pine ? STRIPPED_SPRUCE_LOG : CHISELED_STONE_BRICKS;
     Block lintel = metal ? WAXED_WEATHERED_CUT_COPPER : pine ? SPRUCE_WOOD : DARK_OAK_WOOD;
-    if (h != s.top && h != y) {
-      for (int x = -4; x <= 4; x++) {
-        put(x, h + 3, 7, lintel);
-        if (x % 2 == 0) put(x, h - 1, 5, band);
-      }
-      for (int x : new int[] {-4, 4}) {
-        box(x, h, 4, x, h + 3, 4, post);
-        put(x, h + 3, 4, band);
-        put(x, h + 2, 6, COBWEB);
-      }
-      box(-4, h + 4, 5, 4, h + 4, 5, lintel);
-      for (int x : new int[] {-3, 3}) {
-        put(
-            x,
-            h,
-            6,
-            h == s.levels()[2]
-                ? BARREL
-                : kind == Kind.COPPER ? WAXED_OXIDIZED_COPPER : SPRUCE_PLANKS);
-        put(x, h + 1, 6, LANTERN);
-      }
-      if (h == s.levels()[2]) {
-        put(3, h, 5, BARREL);
-        put(-3, h, 5, BARREL);
-      }
-    }
     for (int x : new int[] {-2, 2}) {
       put(x, h + 3, 3, band);
       put(x, h + 3, 4, band);
@@ -1941,10 +2087,435 @@ public final class MineWorks {
               .getOrThrow());
       tag.putBoolean("is_waxed", true);
       sign.loadCustomOnly(tag, world.registryAccess());
+      // Worldgen keeps a pending placeholder even after materializing the sign.
+      // Keep only the real sign so removing it cannot leave a stale block entity.
+      var pos = sign.getBlockPos();
+      if (world instanceof WorldGenRegion && world.getChunk(pos) instanceof ProtoChunk chunk
+          && !(chunk instanceof ImposterProtoChunk)) {
+        chunk.removeBlockEntity(pos);
+        chunk.setBlockEntity(sign);
+      }
+    }
+  }
+
+  // Finish the freight car after the shaft has been cleared.
+  private void oreShaft() {
+    int c = s.freightCenter();
+    if (MineEquipment.AVAILABLE) {
+      new CreateHoist().freight(c);
+      buildCar(c, s.top, true);
+      return;
+    } else {
+      box(c-1, s.top-1, -1, c+1, s.top-1, 1, AIR);
+      vanillaOreShaft(c);
+    }
+    spawnFreight();
+  }
+
+  private void vanillaOreShaft(int c) {
+    for (int u = -2; u <= 2; u++)
+      for (int z = -2; z <= 2; z++) {
+        boolean edge = Math.max(Math.abs(u), Math.abs(z)) == 2;
+        put(c + u, y - 2, z, brick);
+        put(c + u, y - 1, z, DEEPSLATE_TILES);
+        for (int h = y; h < s.top; h++) {
+          int t = h - y;
+          if (!edge) {
+            put(c + u, h, z, AIR);
+            continue;
+          }
+          if (z == 2 && Math.abs(u) == 2 && t <= 7) {
+            put(
+                c + u,
+                h,
+                z,
+                t == 0 || t == 5 || t == 6 ? WAXED_CUT_COPPER : t == 3 ? OCHRE_FROGLIGHT : brick);
+            continue;
+          }
+          if (z == 2 && Math.abs(u) < 2 && t == 6) {
+            set(c + u, h, z, stock("railway_casing",POLISHED_DEEPSLATE));
+            continue;
+          }
+          if (z == 2 && Math.abs(u) < 2 && t < 6) {
+            if (t == 0 || t == 1)
+              set(
+                  c + u,
+                  h,
+                  z,
+                  t == 0
+                      ? stock("railway_casing", POLISHED_DEEPSLATE)
+                      : stock("industrial_iron_window", GLASS));
+            else put(c + u, h, z, AIR);
+            continue;
+          }
+          if (Math.abs(u) == 2 && z == 0) {
+            set(c + u, h, z, stock("metal_girder",POLISHED_DEEPSLATE));
+            put(c + u + Integer.signum(u), h, z, brick);
+          } else if (z == -2 && u == 0 && t % 12 == 3) put(c + u, h, z, OCHRE_FROGLIGHT);
+          else
+            put(
+                c + u,
+                h,
+                z,
+                t % 12 == 6
+                    ? WAXED_CUT_COPPER
+                    : Math.abs(u) == 2 && Math.abs(z) == 2 ? POLISHED_DEEPSLATE : brick);
+        }
+      }
+  }
+
+  private void spawnFreight() {
+    var lift = FreightLift.TYPE.get().create(world.getLevel());
+    if (lift != null) {
+      lift.park(s);
+      world.addFreshEntity(lift);
+    }
+  }
+
+  private void transferHall() {
+    int side = s.freightSide();
+    int lip = kind == Kind.COPPER ? 5 : 7;
+    if (x1 < Math.min(side * 9, side * 23)
+        || x0 > Math.max(side * 9, side * 23)
+        || z0 > lip
+        || z1 < -4) return;
+    Block trim = kind == Kind.FLOOD ? WAXED_WEATHERED_CUT_COPPER : WAXED_CUT_COPPER;
+    // High gallery, inset copper ribs and a continuous protected inspection walk.
+    for (int a = 9; a <= 23; a++) {
+      int x = a * side;
+      for (int z = -4; z <= lip; z++) {
+        if (insideOreShaft(x, z)) continue;
+        boolean outer = z == -4 || a == 23 || a == 9 && z < 0;
+        if (z == lip && a <= 13) continue;
+        detail(x, -2, z, brick);
+        detail(x, -1, z, (z == 4 && a % 2 == 0 || z == 3 && a >= 18) ? trim : floor);
+        for (int t = 0; t <= 9; t++) {
+          boolean rib = a == 10 || a == 14 || a == 18 || a == 22;
+          Block mat =
+              t == 9
+                  ? wall
+                  : outer ? ((t == 1 || t == 6) ? trim : brick) : t == 8 && rib ? brick : AIR;
+          if (z >= lip - 1 && t >= 6) mat = t == 6 ? brick : wall;
+          if (z == -3 && rib) mat = t == 0 || t == 6 ? trim : brick;
+          if (z == -3 && rib && t == 3) mat = OCHRE_FROGLIGHT;
+          detail(x, t, z, mat);
+        }
+        if (a <= 17 && z == -2) {
+          detail(x, 5, z, stock("industrial_iron_block",POLISHED_DEEPSLATE));
+          detail(x, 6, z, stock("industrial_iron_window",GLASS));
+        }
+      }
+    }
+    for (int a : new int[] {10, 14, 18, 22}) {
+      int x = a * side;
+      for (int t = 0; t <= 7; t++)
+        detail(x, t, 2, t == 0 || t == 5 ? trim : t == 3 ? OCHRE_FROGLIGHT : brick);
+      for (int t = 6; t <= 7; t++)
+        for (int f : new int[] {-1, 1})
+          if (a + f < 23) detail((a + f) * side, t, 2, t == 6 ? trim : brick);
+      detail(x, 5, 3, CHAIN);
+      detail(x, 4, 3, LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+    }
+    for (int a = 10; a <= 22; a++) {
+      detail(a * side, 7, 2, brick);
+      detail(a * side, 8, 2, wall);
+      if (a >= 18) detail(a * side, 6, 2, stock("railway_casing",POLISHED_DEEPSLATE));
+    }
+    for (int a = 15; a <= 17; a++) {
+      detail(a * side, 0, 3, POLISHED_DEEPSLATE);
+      detail(a * side, 1, 2, brick);
+      detail(a * side, 2, 2, trim);
+    }
+    detail(side * 16, 1, 3, AIR);
+    detail(side * 15, 1, 3, LEVER.defaultBlockState().setValue(LeverBlock.FACING, Direction.SOUTH));
+    detail(side * 17, 1, 3, stock("brass_casing",WAXED_CHISELED_COPPER));
+    for (int a = 15; a <= 17; a++) {
+      int x = a * side;
+      detail(
+          x,
+          2,
+          3,
+          SPRUCE_WALL_SIGN.defaultBlockState().setValue(WallSignBlock.FACING, Direction.SOUTH));
+      if (local(x, 3)) {
+        if (a == 15) signText(x, y + 2, 3, "BRAKE", "On = hold", "Off = auto", "");
+        if (a == 16) signText(x, y + 2, 3, "ORE HOIST", "Place barrel", "below", "↓");
+        if (a == 17) signText(x, y + 2, 3, "STATUS", "Empty hand", "Click plate", "↓");
+      }
+    }
+  }
+
+  // Clear the former six-block roof over the track while leaving rail, curve
+  // anchors, train clearance and the two platform interfaces untouched.
+  private void transferArch() {
+    int side = s.freightSide();
+    int far = kind == Kind.COPPER ? 15 : 13;
+    // Both the station portal and the old tunnel had corbels one block
+    // inside the track opening. Their piers are now part of the taller arch.
+    int lip = kind == Kind.COPPER ? 5 : 7;
+    for (int a : new int[] {14, 18}) detail(a * side, 4, lip + 1, AIR);
+    for (int a = 14; a <= 24; a++) {
+      int x = a * side;
+      boolean rib = a == 14 || a == 18 || a == 22 || a == 24;
+      for (int z = 4; z <= far; z++) {
+        if (!local(x, z)) continue;
+        int edge = Math.min(z - 2, far - z);
+        int arch = 9 - Math.max(0, 3 - edge);
+        for (int t = 5; t <= 10; t++) {
+          Block b =
+              a == 24 || a == 14 && z > 4 && t >= 6 || z == far || t > arch
+                  ? wall
+                  : t == arch ? (rib ? brick : DEEPSLATE_TILES) : AIR;
+          if (t == 5 && a == 24 && z != far) b = brick;
+          if (t == arch && edge == 1 && rib) b = WAXED_CUT_COPPER;
+          detail(x, t, z, b);
+        }
+        if (rib && a != 24 && a != 14 && z == 9) {
+          detail(x, 8, z, CHAIN);
+          detail(x, 7, z, LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+        }
+      }
+    }
+    if (MineEquipment.AVAILABLE) return;
+    for (int a = 10; a <= 22; a++) {
+      int x = a * side;
+      if (a < 18) {
+        detail(x, 5, 2, brick);
+        detail(x, 5, 3, stock("industrial_iron_block",POLISHED_DEEPSLATE));
+        detail(x, 6, 3, stock("industrial_iron_window",GLASS));
+      }
+      if (a == 18 || a == 22) {
+        for (int t = 0; t <= 5; t++)
+          detail(x, t, 3, stock(t==0||t==5?"railway_casing":"metal_girder",POLISHED_DEEPSLATE));
+        for (int t = 5; t < 8; t++) detail(x, t, 4, CHAIN);
+        detail(x, 4, 4, LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+      }
+      if (a >= 18) detail(x, 6, 3, WAXED_CUT_COPPER);
+    }
+    for (int a : new int[]{12, 16}) {
+      detail(a * side, 4, 2, WAXED_CHISELED_COPPER);
+      detail(a * side, 4, 3, stock("brass_casing",WAXED_CHISELED_COPPER));
+    }
+  }
+
+  // Copper Crown's open landing, measured from the passenger guide centre.
+  // Mirror with the freight wing. The shaft interiors remain reserved until
+  // both the concourse and the service exit are ready.
+  private void concourse(int half) {
+    int f = s.freightSide();
+    boolean copper = kind == Kind.COPPER;
+    int lo = f < 0 ? -23 : -half, hi = f < 0 ? half : 23;
+    if (x1 < lo || x0 > hi || z1 < -6 || z0 > 14) return;
+    clip(lo,y,-6,hi,y+9,-6,wall);
+    clip(lo,y,-5,lo,y+8,5,wall);
+    clip(hi,y,-5,hi,y+8,5,wall);
+    clip(lo+1,y,-5,hi-1,y+8,5,AIR);
+    clip(lo,y+9,-5,hi,y+9,5,wall);
+    for (int x=lo+1; x<hi; x++) {
+      if (Math.abs(x) >= half) {
+        clip(x,y-2,-5,x,y-2,5,wall);
+        clip(x,y-1,-5,x,y-1,5,floor);
+      }
+      detail(x,5,5,steps(DEEPSLATE_BRICK_STAIRS,Direction.NORTH,true));
+      boolean pier = copper && (x == -8*f || x == -13*f);
+      clip(x,y+6,5,x,y+8,5,pier ? POLISHED_DEEPSLATE : DEEPSLATE_TILES);
+      if (pier) detail(x,6,5,WAXED_CUT_COPPER);
+    }
+    if (copper) {
+      clip(-half*f,y,5,-half*f,y+5,5,POLISHED_DEEPSLATE);
+      detail(-half*f,0,5,WAXED_CUT_COPPER);
+      detail(-half*f,2,5,CHISELED_DEEPSLATE);
+      detail(-half*f,4,5,WAXED_CUT_COPPER);
+      freightVault(f);
+    }
+    for (int a : new int[]{7,11})
+      for (int z : new int[]{-3,2}) pendant(a*f,8,z,2);
+    bracketLamp(9*f,-5,Direction.NORTH);
+    bracketLamp(-(half-4)*f,-5,Direction.NORTH);
+    bracketLamp(-(half-1)*f,0,f < 0 ? Direction.EAST : Direction.WEST);
+  }
+
+  private void bracketLamp(int x,int z,Direction facing) {
+    detail(x,5,z,steps(DEEPSLATE_BRICK_STAIRS,facing,false));
+    if (local(x,z)) lamp(x,y+4,z);
+  }
+
+  // Extend the stepped ceiling across both tracks on the freight side.
+  private void freightVault(int f) {
+    detail(14*f,4,14,AIR);
+    for (int a=15; a<=23; a++) {
+      int x=a*f;
+      for (int z=6; z<=14; z++) {
+        int rise = Math.min(z-6,14-z);
+        boolean pendant = (a==18 || a==22) && rise==1;
+        int arch = Math.min(9,6+rise);
+        clip(x,y+4,z,x,y+arch-1,z,AIR);
+        detail(x,arch,z,arch==9 ? DEEPSLATE_BRICKS.defaultBlockState() :
+            steps(DEEPSLATE_BRICK_STAIRS,z<10 ? Direction.NORTH : Direction.SOUTH,true));
+        if (arch<9) clip(x,y+arch+1,z,x,y+8,z,z==14 ? wall : DEEPSLATE_TILES);
+        if (rise==2) detail(x,9,z,DEEPSLATE_BRICKS);
+        if (pendant) {
+          detail(x,7,z,WAXED_CUT_COPPER);
+          pendant(x,6,z,2);
+        }
+      }
+    }
+  }
+
+  // Use the same geometry for every stop, including the two end landings.
+  // All vertical members lie outside the five-by-five moving envelope.
+  private final class CreateHoist {
+    final BlockState frame = MineEquipment.part("railway_casing");
+    final BlockState steel = MineEquipment.part("industrial_iron_block");
+    final BlockState girder = MineEquipment.part("metal_girder");
+    final BlockState light = MineEquipment.part("rose_quartz_lamp", "powering", "true");
+    final BlockState lining = MineEquipment.part(switch (kind) {
+      case PINE -> "small_ochrum_bricks";
+      case COPPER -> "small_crimsite_bricks";
+      case FLOOD -> "cut_tuff_bricks";
+    });
+
+    final BlockState cross = MineEquipment.part("metal_girder", "x", "true");
+    final BlockState base = MineEquipment.part("polished_cut_deepslate");
+
+    final BlockState along = MineEquipment.part("metal_girder", "z", "true");
+    final BlockState joint = MineEquipment.part("metal_girder", "x", "true", "z", "true");
+    final BlockState uprightJoint = MineEquipment.part("metal_girder", "x", "true",
+        "top", "true", "bottom", "true");
+
+    final BlockState cornerPost = MineEquipment.part("metal_girder", "top", "true", "bottom", "true");
+    final BlockState cornerJoint = MineEquipment.part("metal_girder", "x", "true", "z", "true",
+        "top", "true", "bottom", "true");
+
+    // The outer columns join every horizontal ring below the solid sill.
+    // Only the four inner guides continue through the floor into the building.
+    void perimeter(int c, int h, boolean ring) {
+      for (int side : new int[]{-1, 1}) {
+        int edge = 4 * side;
+        if (ring) {
+          for (int i = -3; i <= 3; i++) {
+            set(c + i, h, edge, cross);
+            set(c + edge, h, i, Math.abs(i) == 2 ? joint : along);
+          }
+        }
+        for (int z : new int[]{-4, 4}) {
+          if (h < s.top - 1) set(c + edge, h, z, ring ? cornerJoint : cornerPost);
+          else if (ring) set(c + edge, h, z, joint);
+        }
+        for (int z : new int[]{-2, 2})
+          set(c + 3 * side, h, z, ring ? uprightJoint : girder);
+      }
+    }
+
+    // Both landings now have a continuous sill around the guides and contact.
+    void sill(int c, int h) {
+      for (int x = -4; x <= 4; x++)
+        for (int z = -4; z <= 4; z++) {
+          if (Math.max(Math.abs(x), Math.abs(z)) <= 2
+              || Math.abs(x) == 3 && Math.abs(z) == 2 || x == 0 && z == 3) continue;
+          set(c + x, h - 1, z, steel);
+        }
+    }
+
+    void bore(int c, int[] stops, int from, int to) {
+      if (from == y) {
+        box(c - 5, y - 2, -5, c + 5, y - 1, 5, base.getBlock());
+        box(c - 2, y - 1, -2, c + 2, y - 1, 2, AIR);
+      }
+      for (int h = from; h < to; h++) {
+        int phase = Math.floorMod(s.top - h, 10);
+        for (int x = -5; x <= 5; x++)
+          for (int z = -5; z <= 5; z++) {
+            boolean wall = Math.abs(x) == 5 || Math.abs(z) == 5;
+            BlockState state = wall ? phase == 0 ? frame : lining : AIR.defaultBlockState();
+            if (Math.abs(x) == 5 && z == 0 && (phase == 3 || h == y + 2)) state = light;
+            set(c + x, h, z, state);
+          }
+        boolean ring = phase == 5 && h >= y + 9;
+        for (int stop : stops)
+          if (h >= stop - 1 && h <= stop + 4) ring = h == stop + 4;
+        perimeter(c, h, ring);
+      }
+      if (to == s.top) for (int h : stops) sill(c, h);
+    }
+
+    void passenger() {
+      int h = s.top;
+      box(-4, h, -4, 4, h + 3, 4, AIR);
+      for (int t = 0; t <= 3; t++) perimeter(0, h + t, false);
+      perimeter(0, h + 4, true);
+      contact(0, y);
+      contact(0, h);
+    }
+
+    // Open the four walls from the sill up to the steel collar. Never
+    // write through a parked car, the controls, or the moving guide lines.
+    void openLanding(int c) {
+      for (int x=-5; x<=5; x++)
+        for (int z=-5; z<=5; z++) {
+          if (Math.max(Math.abs(x),Math.abs(z)) != 5) continue;
+          for (int t=0; t<=8; t++) {
+            BlockState state = AIR.defaultBlockState();
+            if (c != 0 && x == 5*s.freightSide()) state = wall.defaultBlockState();
+            else if (z==5 && t>=5) state = t==5
+                ? steps(DEEPSLATE_BRICK_STAIRS,Direction.NORTH,true)
+                : DEEPSLATE_TILES.defaultBlockState();
+            set(c+x,y+t,z,state);
+          }
+          set(c+x,y+9,z,steel);
+        }
+      lamp(c,y+8,-5);
+      set(c,y+7,4,steps(DEEPSLATE_BRICK_STAIRS,Direction.SOUTH,false));
+      lamp(c,y+6,4);
+      if (c==0) lamp(-5*s.freightSide(),y+8,0);
+      else put(c+4*s.freightSide(),y+5,0,LANTERN);
+    }
+
+    void contact(int c, int h) {
+      set(c, h - 1, 3, MineEquipment.part("elevator_contact", "facing", "north"));
+      var be = world.getBlockEntity(s.at(c, h - 1, 3));
+      if (be != null) {
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("ShortName", h == s.top ? "00" : "01");
+        tag.putString("LongName", h == s.top ? "Surface" : "Mines");
+        be.loadCustomOnly(tag, world.registryAccess());
+      }
+      set(c + 1, h - 1, 3, steel);
+      set(c + 1, h, 3, STONE_BUTTON.defaultBlockState()
+          .setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR));
+    }
+
+    void freight(int c) {
+      for (int h = s.top; h <= s.top + 3; h++) perimeter(c, h, false);
+      // The freight tower uses its limestone belt as the header.
+      // Leave room for a player-built dock opposite the car's cargo port.
+      box(c - 2, s.top, 4, c + 2, s.top + 3, 4, AIR);
+      contact(c, y);
+      contact(c, s.top);
+    }
+  }
+
+  private void buildCar(int x, int h, boolean freight) {
+    GirderMotion.glue(world, s.at(x, h, 0));
+    for (var part : GirderDrive.starter(freight)) {
+      var p = part.offset();
+      set(x + p.getX(), h + p.getY(), p.getZ(), part.state());
     }
   }
 
   private void shaft() {
+    if (MineEquipment.AVAILABLE) {
+      new CreateHoist().passenger();
+      buildCar(0, s.top, false);
+      return;
+    } else vanillaShaft();
+    // A real, saved vehicle at the abandoned landing, accessible for repairs.
+    var car = MineLift.TYPE.get().create(world.getLevel());
+    if (car != null) {
+      car.park(s, s.top);
+      world.addFreshEntity(car);
+    }
+  }
+  private void vanillaShaft() {
     int a = kind.rx, b = kind.rz;
     box(-a, y - 2, -b, a, y - 1, b, wall);
     for (int h = y; h < s.top; h++) {
@@ -1965,25 +2536,15 @@ public final class MineWorks {
           put(x, h, z, block);
         }
       guides(h, a, b);
-      set(-2, h, -1, LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.SOUTH));
     }
     for (int h : s.levels()) {
-      if (h != s.top && h != y) {
-        box(-5, h - 1, 2, 5, h + 5, 7, wall);
-        box(-4, h, 2, 4, h + 4, 6, AIR);
-        box(-4, h - 1, 2, 4, h - 1, 6, floor);
-        put(-4, h, 6, h == s.levels()[2] ? BARREL : CRAFTING_TABLE);
-        put(4, h, 6, h == s.levels()[3] ? COBBLED_DEEPSLATE : FURNACE);
-        if (h == s.levels()[3]) box(-4, h, 5, -3, h + 1, 6, GRAVEL);
-        lamp(0, h + 4, 5);
-      }
       box(-2, h - 1, 2, 2, h - 1, 4, floor);
       box(-2, h, 2, 2, h + 3, 4, AIR);
       for (int sign : new int[] {-1, 1}) box(2 * sign, h, 3, 2 * sign, h + 3, 3, post);
       box(-2, h + 3, 3, 2, h + 3, 3, post);
       lamp(-1, h + 2, 3);
       put(2, h + 1, 3, LODESTONE);
-      put(2, h, 3, MineLift.indicator(s.damage()));
+      put(2, h, 3, MineLift.indicator(0));
       put(-2, h + 1, 3, CHISELED_DEEPSLATE);
       set(
           2,
@@ -2000,23 +2561,37 @@ public final class MineWorks {
           kind == Kind.FLOOD ? "Drowned Works" : kind.name,
           "Y " + h,
           "Mine  " + s.bottom,
-          "Iron to repair");
+          "Click to ride");
       landing(h);
-      // Leave a level exit at the foot of the service ladder.
+      // Keep the platform edge level with the landing.
       box(-2, h - 1, 1, -2, h - 1, 2, floor);
       if (h == s.top) {
+        if (MineEquipment.AVAILABLE) {
+          var column = stock("railway_casing", post).getBlock();
+          for (int x : new int[] {-2, 2}) {
+            box(x, h, 2, x, h + 2, 2, column);
+            put(x, h + 3, 3, column);
+            put(x, h + 3, 4, column);
+          }
+          for (int x = -1; x <= 1; x++) {
+            set(x, h + 3, 4, stock("metal_girder", post, "x", "true"));
+            put(x, h + 3, 3, column);
+          }
+        }
         // Cap the shaft against drifting snow, keep the winding chains visible.
-        box(-2, h + 5, -2, 2, h + 5, 2, kind == Kind.PINE ? SPRUCE_PLANKS : DEEPSLATE_TILES);
+        box(
+            -2,
+            h + 5,
+            -2,
+            2,
+            h + 5,
+            2,
+            stock("industrial_iron_block", kind == Kind.PINE ? SPRUCE_PLANKS : DEEPSLATE_TILES)
+                .getBlock());
         for (int sign : new int[] {-1, 1}) box(sign * 2, h + 3, -2, sign * 2, h + 4, 2, post);
         box(-2, h, -1, -2, h + 1, -1, AIR);
         box(-2, h, 1, -2, h + 1, 1, AIR);
       }
-    }
-    // A real, saved vehicle at the abandoned landing, accessible for repairs.
-    var car = MineLift.TYPE.get().create(world.getLevel());
-    if (car != null) {
-      car.park(s, s.top);
-      world.addFreshEntity(car);
     }
   }
 }

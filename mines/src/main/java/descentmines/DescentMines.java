@@ -18,19 +18,29 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class DescentMines {
   public DescentMines(IEventBus bus) {
     MineLift.register(bus);
+    GirderDrive.register(bus);
+    FreightLift.register(bus);
     SurveyBench.register(bus);
+    FoundryPart.register(bus);
+    OreConveyor.register(bus);
+    MiningMenu.listen();
     var tabs = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, "descent_mines");
     tabs.register("mines", DescentMines::creativeTab);
     tabs.register(bus);
     if (FMLEnvironment.dist == Dist.CLIENT) descentmines.client.CageRenderer.register(bus);
     NeoForge.EVENT_BUS.addListener(DescentMines::commands);
+    NeoForge.EVENT_BUS.addListener(MineWorks::checkSite);
   }
 
   private static CreativeModeTab creativeTab() {
     return CreativeModeTab.builder()
         .title(Component.translatable("itemGroup.descent_mines.mines"))
         .icon(() -> new ItemStack(SurveyBench.BLOCK.get()))
-        .displayItems((parameters, output) -> output.accept(SurveyBench.BLOCK.get()))
+        .displayItems(
+            (parameters, output) -> {
+              output.accept(SurveyBench.BLOCK.get());
+              if (MineEquipment.AVAILABLE) output.accept(GirderDrive.BLOCK.get());
+            })
         .build();
   }
 

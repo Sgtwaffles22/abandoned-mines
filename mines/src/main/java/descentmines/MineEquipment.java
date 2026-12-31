@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.neoforged.fml.ModList;
 
 /** Use blocks registered by the installed Create version, without embedding its assets. */
-final class MineEquipment {
+public final class MineEquipment {
   static final boolean AVAILABLE = ModList.get().isLoaded("create");
 
   // Recognize legacy girder beams in older chunks.
@@ -16,7 +16,13 @@ final class MineEquipment {
     return girder != null && state.is(girder.getBlock());
   }
 
-  static BlockState part(String name, String... properties) {
+  public static BlockState stock(
+      String name, net.minecraft.world.level.block.Block fallback, String... properties) {
+    var state = part(name, properties);
+    return state != null ? state : fallback.defaultBlockState();
+  }
+
+  public static BlockState part(String name, String... properties) {
     if (!AVAILABLE) return null;
     var block =
         BuiltInRegistries.BLOCK

@@ -1,3 +1,1 @@
-{
-  "parent": "descent_mines:block/survey_bench"
-}
+{"parent": "minecraft:block/cartography_table"}

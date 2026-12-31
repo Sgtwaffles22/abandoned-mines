@@ -15,9 +15,22 @@ final class SurveyChunks {
   final long started;
 
   SurveyChunks(ServerLevel level, SurveyMenu.Route route) {
+    this(level, List.of(route));
+  }
+
+  SurveyChunks(ServerLevel level, List<SurveyMenu.Route> routes) {
     this.level = level;
     started = level.getGameTime();
+    for (var route : routes) include(route);
+    for (var c : chunks) level.getChunkSource().addRegionTicket(TYPE, c, 0, key);
+  }
+
+  private void include(SurveyMenu.Route route) {
     var tip = route.tip();
+    if (route.upgrade()) {
+      for (int i = -route.reach() - 2; i <= route.reach() + 2; i++)
+        for (int j = -2; j <= 8; j++) add(route.site(i, j));
+    }
     for (int i = tip.existing() ? 4 : -7; i <= (tip.existing() ? 12 : route.length()); i++) {
       var at = i < 0 ? tip.pos().relative(tip.direction(), i) : route.at(i);
       var side = route.heading(i).getClockWise();
@@ -28,7 +41,9 @@ final class SurveyChunks {
     }
     for (int i = 1; i <= Math.abs(route.spur()); i++)
       for (int j = -3; j <= 3; j++) add(route.branch(i).relative(tip.direction(), j));
-    for (var c : chunks) level.getChunkSource().addRegionTicket(TYPE, c, 0, key);
+    // Include the temporary water seal and rail-end checks just beyond the cut.
+    if (!tip.existing()) for (int j = -4; j <= (tip.twin() ? 8 : 4); j++)
+      add(route.destination().relative(route.exit()).relative(route.exit().getClockWise(), j));
   }
 
   private void add(BlockPos at) {

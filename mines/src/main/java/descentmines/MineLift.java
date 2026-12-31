@@ -1,6 +1,5 @@
 package descentmines;
 
-import descent.*;
 import java.util.*;
 import java.util.function.Supplier;
 import net.minecraft.core.*;
@@ -14,6 +13,8 @@ import net.minecraft.world.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.*;
 import net.neoforged.bus.api.IEventBus;
@@ -37,6 +38,24 @@ public final class MineLift extends Entity {
                   .clientTrackingRange(6)
                   .updateInterval(1)
                   .build("descent_mines:mine_lift"));
+  private static final EntityDataAccessor<Boolean> GUIDED =
+      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.BOOLEAN);
+  private static final EntityDataAccessor<Boolean> BLOCKS =
+      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.BOOLEAN);
+
+  private static final EntityDataAccessor<Boolean> GANTRY =
+      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.BOOLEAN);
+
+  private static final EntityDataAccessor<Boolean> WIDE =
+      SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.BOOLEAN);
+
+  int radius() { return entityData.get(WIDE) ? 2 : 1; }
+
+  public boolean gantry() { return entityData.get(GANTRY); }
+
+  public boolean guided() { return entityData.get(GUIDED); }
+  public boolean parkedBlocks() { return entityData.get(BLOCKS); }
+
   private static final EntityDataAccessor<Integer> STYLE =
       SynchedEntityData.defineId(MineLift.class, EntityDataSerializers.INT);
 
@@ -106,7 +125,7 @@ public final class MineLift extends Entity {
     // The passenger packet can precede the offsets. Never default to the center of the cage.
     if (!deck.contains(key(rider))) return;
     var pos = deck.getCompound(key(rider));
-    move.accept(rider, getX() + pos.getDouble("x"), getY() + 3.0 / 16, getZ() + pos.getDouble("z"));
+    move.accept(rider, getX() + pos.getDouble("x"), getY() + (guided() ? 0 : 3.0 / 16), getZ() + pos.getDouble("z"));
     rider.resetFallDistance();
   }
 
@@ -117,6 +136,8 @@ public final class MineLift extends Entity {
     return entityData.get(MOVING);
   }
 
+  // Track only players who actually boarded. Create handles position and collision.
+  private final Set<UUID> aboard = new HashSet<>();
   private int origin, target;
   // The client interpolates the last movement over two ticks. Keep riders attached until
   // that movement AND their last walking offsets have been broadcast with the gate closed.
@@ -132,7 +153,7 @@ public final class MineLift extends Entity {
   @Override
   public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
     super.onSyncedDataUpdated(key);
-    if (TURN.equals(key) && solids != null)
+    if ((TURN.equals(key) || GUIDED.equals(key)) && solids != null)
       for (var part : solids) part.follow(getX(), getY(), getZ());
   }
 
@@ -185,12 +206,17 @@ public final class MineLift extends Entity {
             case COUNTERCLOCKWISE_90 ->
                 new AABB(local.minZ, local.minY, -local.maxX, local.maxZ, local.maxY, -local.minX);
           };
+      if (getParent().guided()) {
+        double low = local.minY == 0 ? -1 : local.minY > 2 ? 3 : 0;
+        double high = local.minY == 0 ? 0 : local.minY > 2 ? 4 : 3;
+        box = new AABB(box.minX, low, box.minZ, box.maxX, high, box.maxZ);
+      }
       setBoundingBox(box.move(x, y, z));
     }
 
     @Override
     public boolean canBeCollidedWith() {
-      return !getParent().isRemoved() && (!gate || getParent().moving());
+      return !getParent().gantry() && !getParent().isRemoved() && !getParent().parkedBlocks() && (!gate || getParent().moving());
     }
 
     @Override
@@ -227,7 +253,7 @@ public final class MineLift extends Entity {
 
   @Override
   public boolean isPickable() {
-    return true;
+    return !guided();
   }
 
   @Override
@@ -246,10 +272,28 @@ public final class MineLift extends Entity {
     LiftMenu.register(bus);
     ENTITIES.register(bus);
     NeoForge.EVENT_BUS.addListener(MineLift::click);
+    NeoForge.EVENT_BUS.addListener(MineLift::fall);
+  }
+
+  // Create may process several client movement packets before the next server tick.
+  // A descending deck can accumulate fall distance between contact reports.
+  private static void fall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
+    if (!(event.getEntity() instanceof ServerPlayer player) || !MineEquipment.AVAILABLE) return;
+    for (var lift : player.level().getEntitiesOfClass(MineLift.class, player.getBoundingBox().inflate(3))) {
+      if (lift.gantry() && lift.aboard.contains(player.getUUID()) && lift.nearDeck(player)) {
+        player.resetFallDistance();
+        event.setCanceled(true);
+        return;
+      }
+    }
   }
 
   @Override
   protected void defineSynchedData(SynchedEntityData.Builder data) {
+    data.define(GANTRY, false);
+    data.define(WIDE, false);
+    data.define(GUIDED, false);
+    data.define(BLOCKS, false);
     data.define(STYLE, 0);
     data.define(MOVING, false);
     data.define(TURN, 0);
@@ -262,6 +306,12 @@ public final class MineLift extends Entity {
 
   @Override
   protected void addAdditionalSaveData(CompoundTag n) {
+    if (gantry()) n.putLongArray("Riders", aboard.stream().flatMapToLong(id ->
+        java.util.stream.LongStream.of(id.getMostSignificantBits(), id.getLeastSignificantBits())).toArray());
+    n.putBoolean("WideCar", entityData.get(WIDE));
+    n.putBoolean("CreateGantry", gantry());
+    n.putBoolean("GirderDrive", guided());
+    n.putBoolean("ParkedBlocks", parkedBlocks());
     n.putInt("From", origin);
     n.putInt("To", target);
     n.putInt("Style", style());
@@ -272,6 +322,13 @@ public final class MineLift extends Entity {
 
   @Override
   protected void readAdditionalSaveData(CompoundTag n) {
+    aboard.clear();
+    long[] riders = n.getLongArray("Riders");
+    for (int i = 0; i + 1 < riders.length; i += 2) aboard.add(new UUID(riders[i], riders[i + 1]));
+    entityData.set(WIDE, n.getBoolean("WideCar"));
+    entityData.set(GANTRY, n.getBoolean("CreateGantry"));
+    entityData.set(GUIDED, n.getBoolean("GirderDrive"));
+    entityData.set(BLOCKS, n.getBoolean("ParkedBlocks"));
     origin = n.getInt("From");
     target = n.getInt("To");
     entityData.set(STYLE, n.getInt("Style"));
@@ -291,6 +348,34 @@ public final class MineLift extends Entity {
     }
   }
 
+  // The marker pair also distinguishes old copper-bulb panels in saved worlds.
+  static final class Panel {
+    static final Block CALL = MineEquipment.stock("brass_casing", Blocks.LODESTONE).getBlock();
+    static final Block ID = MineEquipment.stock("railway_casing", Blocks.CHISELED_DEEPSLATE).getBlock();
+    static final BlockState BELL = MineEquipment.part("desk_bell", "facing", "south");
+    static final BlockState[] STATUS = {
+      MineEquipment.part("refined_radiance_casing"),
+      MineEquipment.part("andesite_casing"),
+      MineEquipment.part("copper_casing"),
+      MineEquipment.part("industrial_iron_block")
+    };
+  }
+
+  private static boolean modern(BlockState state) {
+    return MineEquipment.AVAILABLE && state.is(Panel.CALL);
+  }
+
+  private static boolean pair(BlockState right, BlockState left) {
+    return modern(right) && left.is(Panel.ID)
+        || right.is(Blocks.LODESTONE) && left.is(Blocks.CHISELED_DEEPSLATE);
+  }
+
+  private static BlockState status(boolean create, int damage) {
+    if (create) return Panel.STATUS[damage];
+    return indicator(damage).defaultBlockState()
+        .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT, damage == 0);
+  }
+
   public static Block indicator(int damage) {
     return LIGHTS[damage];
   }
@@ -299,9 +384,10 @@ public final class MineLift extends Entity {
     return s.at(2, y + 1, 3);
   }
 
-  public static boolean panel(ServerLevel l, MineWorks.Site s, int y) {
-    return l.getBlockState(control(s, y)).is(Blocks.LODESTONE)
-        && l.getBlockState(s.at(-2, y + 1, 3)).is(Blocks.CHISELED_DEEPSLATE);
+  public static boolean panel(BlockGetter l, MineWorks.Site s, int y) {
+    return MineEquipment.AVAILABLE && l.getBlockState(s.at(0, y - 1, 3))
+        .is(MineEquipment.part("elevator_contact").getBlock())
+        || pair(l.getBlockState(control(s, y)), l.getBlockState(s.at(-2, y + 1, 3)));
   }
 
   public static BlockPos button(MineWorks.Site site, int y) {
@@ -312,21 +398,29 @@ public final class MineLift extends Entity {
     if (event.getHand() != InteractionHand.MAIN_HAND) return;
     var pos = event.getPos();
     var state = event.getLevel().getBlockState(pos);
-    boolean button = state.is(Blocks.BAMBOO_BUTTON) || state.is(Blocks.STONE_BUTTON);
+    if ((event.getItemStack().isEmpty() || event.getItemStack().is(Items.IRON_INGOT))
+        && !event.getEntity().isShiftKeyDown() && MineEquipment.AVAILABLE) {
+      for (var lift : event.getLevel().getEntitiesOfClass(MineLift.class, new AABB(pos).inflate(2, 4, 2))) {
+        var d = pos.subtract(lift.blockPosition());
+        if (!lift.parkedBlocks() || Math.abs(d.getX()) > lift.radius() || Math.abs(d.getZ()) > lift.radius()
+            || d.getY() < -1 || d.getY() > 3) continue;
+        if (event.getEntity() instanceof ServerPlayer p) lift.operate(p, -1);
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        return;
+      }
+    }
+    boolean desk = Panel.BELL != null && state.is(Panel.BELL.getBlock());
+    boolean button = desk || state.is(Blocks.BAMBOO_BUTTON) || state.is(Blocks.STONE_BUTTON);
     if (!button && !state.is(Blocks.LODESTONE)) return;
-    // Avoid consuming ordinary buttons or player lodestones.
+    // Never intercept an unrelated Create bell or a player's button.
     boolean marker = false;
     for (var turn : Rotation.values()) {
       var base = pos.subtract(new BlockPos(2, 1, button ? 4 : 3).rotate(turn));
       if ((base.getX() & 15) != 8 || (base.getZ() & 15) != 8) continue;
-      if (event
-              .getLevel()
-              .getBlockState(base.offset(new BlockPos(2, 1, 3).rotate(turn)))
-              .is(Blocks.LODESTONE)
-          && event
-              .getLevel()
-              .getBlockState(base.offset(new BlockPos(-2, 1, 3).rotate(turn)))
-              .is(Blocks.CHISELED_DEEPSLATE)) {
+      var right = event.getLevel().getBlockState(base.offset(new BlockPos(2, 1, 3).rotate(turn)));
+      var left = event.getLevel().getBlockState(base.offset(new BlockPos(-2, 1, 3).rotate(turn)));
+      if (desk == modern(right) && pair(right, left)) {
         marker = true;
         break;
       }
@@ -343,10 +437,11 @@ public final class MineLift extends Entity {
       int h = pos.getY() - 1;
       if (site == null
           || !panel(l, site, h)
-          || !Arrays.stream(site.levels()).anyMatch(stop -> stop == h)) return;
+          || !Arrays.stream(site.previousLevels()).anyMatch(stop -> stop == h)) return;
       if (button) {
         if (!pos.equals(button(site, h))) return;
-        if (!state.getValue(ButtonBlock.POWERED))
+        if (desk) state.useWithoutItem(l, p, event.getHitVec());
+        else if (!state.getValue(ButtonBlock.POWERED))
           ((ButtonBlock) state.getBlock()).press(state, l, pos, p);
       } else if (!site.legacy() || !pos.equals(control(site, h))) return;
       call(p, site, h);
@@ -375,7 +470,8 @@ public final class MineLift extends Entity {
       return;
     }
     // A legacy jammed cage may be below ground. Allow only an empty recovery to the surface.
-    if (!l.getBlockState(control(s, h).below()).is(indicator(0)) && !(s.legacy() && h == s.top())) {
+    boolean create = modern(l.getBlockState(control(s, h)));
+    if (!l.getBlockState(control(s, h).below()).is(status(create, 0).getBlock()) && !(s.legacy() && h == s.top())) {
       tell(p, "Repair the cage at the surface first");
       return;
     }
@@ -391,8 +487,8 @@ public final class MineLift extends Entity {
   }
 
   public boolean onDeck(net.minecraft.world.entity.player.Player p) {
-    double margin = 19.0 / 16 - p.getBbWidth() / 2;
-    return Math.abs(p.getY() - getY() - 3.0 / 16) < .08
+    double margin = radius() + 3.0 / 16 - p.getBbWidth() / 2;
+    return Math.abs(p.getY() - getY() - (guided() ? 0 : 3.0 / 16)) < .08
         && Math.abs(p.getX() - getX()) <= margin + .001
         && Math.abs(p.getZ() - getZ()) <= margin + .001;
   }
@@ -411,17 +507,20 @@ public final class MineLift extends Entity {
     if (s == null || s.x() != getBlockX() || s.z() != getBlockZ()) return false;
     int y = getBlockY();
     var pos = control(s, y);
-    int[] stops = s.levels();
+    int[] old = s.previousLevels();
+    int[] stops = panel(p.level(),s,old[1]) ? old : s.levels();
     int here = -1;
     for (int i = 0; i < stops.length; i++) if (stops[i] == y) here = i;
     if (here < 0 || !panel(l, s, y)) return false;
     if (!l.mayInteract(p, pos) || !p.mayBuild()) return true;
     var status = l.getBlockState(pos.below());
-    if (!status.is(indicator(0))) {
+    boolean create = modern(l.getBlockState(pos));
+    if (!status.is(status(create, 0).getBlock())) {
       if (next != -1) return false;
       int level = s.damage();
-      if (level == 0 || !status.is(indicator(level))) {
-        tell(p, "Missing hoist indicator. Replace the waxed copper bulb.");
+      if (level == 0 || !status.is(status(create, level).getBlock())) {
+        tell(p, create ? "Missing hoist indicator. Check the casing below the bell."
+            : "Missing hoist indicator. Replace the waxed copper bulb.");
         return true;
       }
       int iron = 4 * level, copper = 2 * level, dust = level;
@@ -436,16 +535,12 @@ public final class MineLift extends Entity {
           take(p, Items.REDSTONE, dust);
           p.getInventory().setChanged();
         }
-        for (int h : stops)
-          if (panel(l, s, h) && l.getBlockState(control(s, h).below()).is(indicator(level)))
-            l.setBlock(
-                control(s, h).below(),
-                indicator(0)
-                    .defaultBlockState()
-                    .setValue(
-                        net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT,
-                        true),
-                2);
+        for (int h : stops) {
+          var control = control(s, h);
+          boolean nativePanel = modern(l.getBlockState(control));
+          if (panel(l, s, h) && l.getBlockState(control.below()).is(status(nativePanel, level).getBlock()))
+            l.setBlock(control.below(), status(nativePanel, 0), 2);
+        }
         l.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, .65f, 1.1f);
         tell(p, "Hoist repaired • Step inside and click the cage");
       } else
@@ -462,7 +557,7 @@ public final class MineLift extends Entity {
       return true;
     }
     if (next == -1) {
-      LiftMenu.open(p, s, this, here);
+      LiftMenu.open(p, s, this, here, stops);
       return true;
     }
     if (next < 0 || next >= stops.length || next == here) return false;
@@ -481,14 +576,35 @@ public final class MineLift extends Entity {
       tell(p, "Check both landing platforms and controls.");
       return true;
     }
-    for (int h = Math.min(y, dest); h <= Math.max(y, dest) + 2; h++)
-      if (!clear(l, s.x(), h, s.z())) {
-        tell(p, "Clear the 3 × 3 shaft at Y " + h);
+    if (guided() && !MineEquipment.AVAILABLE) {
+      tell(p, "This lift requires Create");
+      return true;
+    }
+    if (guided()) {
+      var missing = GirderDrive.missing(l, blockPosition(), rotation(), false, radius());
+      if (!parkedBlocks() || missing != null) {
+        tell(p, "Check cabin blocks and Girder Drives" + (missing == null ? "" : " at " + missing.toShortString()));
         return true;
       }
+    }
+    int low = Math.min(y, dest), high = Math.max(y, dest);
+    for (int h = low - (guided() ? 1 : 0); h <= high + (guided() ? 3 : 2); h++) {
+      if (guided()) {
+        if (h >= low + 3 && !GirderDrive.supported(l, blockPosition(), rotation(), h, radius())) {
+          tell(p, "Replace missing vertical Create Metal Girder at Y " + h);
+          return true;
+        }
+        if (h >= y - 1 && h <= y + 3) continue;
+      }
+      if (!clear(l, s.x(), h, s.z(), radius())) {
+        tell(p, "Clear the shaft at Y " + h);
+        return true;
+      }
+    }
     var sweep =
         new AABB(
-            s.x() - 1, Math.min(y, dest), s.z() - 1, s.x() + 2, Math.max(y, dest) + 3, s.z() + 2);
+            s.x() - radius(), Math.min(y, dest), s.z() - radius(),
+            s.x() + radius() + 1, Math.max(y, dest) + 3, s.z() + radius() + 1);
     // Only a selection made from inside may carry passengers. Remote calls
     // and empty dispatches must never take somebody standing in the cage.
     var riders = new ArrayList<ServerPlayer>();
@@ -507,6 +623,23 @@ public final class MineLift extends Entity {
     }
 
     if (panel(l, s, y)) origin = y;
+    if (guided()) {
+      String error = GirderMotion.dispatch(this, rotation(), dest);
+      if (error != null) {
+        tell(p, error);
+        return true;
+      }
+      target = dest;
+      aboard.clear();
+      for (var rider : riders) aboard.add(rider.getUUID());
+      returnHeld = 0;
+      entityData.set(GANTRY, true);
+      entityData.set(BLOCKS, false);
+      entityData.set(MOVING, true);
+      bell(l, blockPosition());
+      for (var rider : riders) if (rider.containerMenu instanceof LiftMenu) rider.closeContainer();
+      return true;
+    }
     // Prepare every offset before startRiding, which immediately positions each
     // player. If a mount event is vetoed, nobody can leave without the group.
     var deck = new CompoundTag();
@@ -566,6 +699,9 @@ public final class MineLift extends Entity {
   }
 
   void park(MineWorks.Site s, int y) {
+    entityData.set(WIDE, MineEquipment.AVAILABLE);
+    entityData.set(GUIDED, MineEquipment.AVAILABLE);
+    entityData.set(BLOCKS, MineEquipment.AVAILABLE);
     entityData.set(STYLE, s.kind().ordinal());
     entityData.set(TURN, s.rotation().ordinal());
     entityData.set(DECK, new CompoundTag());
@@ -579,10 +715,10 @@ public final class MineLift extends Entity {
         && l.getBlockState(foot.above()).isAir();
   }
 
-  private static boolean clear(ServerLevel l, int x, int y, int z) {
+  private static boolean clear(ServerLevel l, int x, int y, int z, int r) {
     var at = new BlockPos.MutableBlockPos();
-    for (int i = -1; i <= 1; i++)
-      for (int j = -1; j <= 1; j++)
+    for (int i = -r; i <= r; i++)
+      for (int j = -r; j <= r; j++)
         if (!l.getBlockState(at.set(x + i, y, z + j)).isAir()) return false;
     return true;
   }
@@ -593,8 +729,50 @@ public final class MineLift extends Entity {
     return p.position();
   }
 
+  private boolean nearDeck(ServerPlayer p) {
+    return Math.abs(p.getX() - getX()) < radius() + .5
+        && Math.abs(p.getZ() - getZ()) < radius() + .5 && Math.abs(p.getY() - getY()) <= 3;
+  }
+
+  boolean followGantry(double floor) {
+    setPos(getX(), floor, getZ());
+    boolean allSneaking = !aboard.isEmpty();
+    for (var id : aboard) {
+      if (!(((ServerLevel) level()).getEntity(id) instanceof ServerPlayer player) || !nearDeck(player)) {
+        allSneaking = false;
+        continue;
+      }
+      player.resetFallDistance();
+      if (!player.isShiftKeyDown()) allSneaking = false;
+    }
+    returnHeld = allSneaking ? returnHeld + 1 : 0;
+    return returnHeld >= 6;
+  }
+
+  void parkGantry(int floor) {
+    followGantry(floor);
+    aboard.clear();
+    origin = target = floor;
+    entityData.set(BLOCKS, true);
+    entityData.set(GANTRY, false);
+    entityData.set(MOVING, false);
+    bell((ServerLevel) level(), blockPosition());
+  }
+
   private void dock(ServerLevel level) {
     if (isVehicle() && docking++ < DOCK_TICKS) return;
+    if (guided() && !parkedBlocks()) {
+      if (!GirderDrive.supported(level, blockPosition(), rotation(), target + 3, radius())) {
+        if (tickCount % 40 == 0) tellPassengers("Replace girder at Y " + (target + 3));
+        return;
+      }
+      if (!GirderDrive.empty(level, blockPosition(), rotation(), false)) {
+        if (tickCount % 40 == 0) tellPassengers("Clear the landing to dock");
+        return;
+      }
+      GirderDrive.blocks(level, blockPosition(), rotation(), false, true);
+      entityData.set(BLOCKS, true);
+    }
     entityData.set(MOVING, false);
     bell(level, blockPosition());
     var arrivals = getPassengers();
@@ -635,7 +813,7 @@ public final class MineLift extends Entity {
         }
       }
     }
-    if (!moving()) return;
+    if (gantry() || !moving() || guided() && !MineEquipment.AVAILABLE) return;
     if (getY() == target) {
       dock(l);
       return;
@@ -651,12 +829,14 @@ public final class MineLift extends Entity {
     walkPassengers();
     int step = Double.compare(target, getY());
     int h = getBlockY() + step;
-    if (step != 0 && !clear(l, getBlockX(), step < 0 ? h : h + 2, getBlockZ())) {
+    int entry = step < 0 ? h - (guided() ? 1 : 0) : h + (guided() ? 3 : 2);
+    boolean lostGuide = guided() && !GirderDrive.supported(l, blockPosition(), rotation(), h + 3, radius());
+    if (step != 0 && (lostGuide || !clear(l, getBlockX(), entry, getBlockZ(), radius()))) {
       if (target != origin) {
         target = origin;
-        tellPassengers("Shaft obstructed • Returning to Y " + origin);
+        tellPassengers((lostGuide ? "Missing girder at Y " + (h + 3) : "Shaft obstructed") + " • Returning to Y " + origin);
       } else if (tickCount % 40 == 0) {
-        tellPassengers("Brake held • Clear the shaft at Y " + (step < 0 ? h : h + 2));
+        tellPassengers(lostGuide ? "Brake held • Replace girder at Y " + (h + 3) : "Brake held • Clear the shaft at Y " + entry);
       }
       // A blocked return path holds the cage closed until the obstruction clears.
       return;

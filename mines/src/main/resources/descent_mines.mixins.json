@@ -3,7 +3,8 @@
   "package": "descentmines.mixin",
   "compatibilityLevel": "JAVA_21",
   "plugin": "descentmines.mixin.MinesMixinPlugin",
-  "mixins": ["MinesMixin", "LithiumLiftMixin", "LiftBoarding", "LiftArrival", "LiftSneak"],
+  "mixins": ["MinesMixin", "LithiumLiftMixin", "LiftBoarding", "LiftArrival", "LiftSneak", "GirderPinion", "PonyConductor", "PonySwitch", "StationDrill"],
+  "client": ["DriveStructure", "DriveAnimation", "GirderControls"],
   "server": ["TrackTick", "TrackRead"],
   "injectors": {"defaultRequire": 1}
 }

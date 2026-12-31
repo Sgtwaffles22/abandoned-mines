@@ -1,129 +1,203 @@
 package descentmines.client;
 
-import com.mojang.blaze3d.vertex.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import descentmines.*;
 import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.block.*;
 import net.minecraft.client.renderer.entity.*;
-import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.*;
+import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.*;
 
-public final class CageRenderer extends EntityRenderer<MineLift> {
+/** Draw the physical lift entities with the same baked blocks used by the yard. */
+public final class CageRenderer<T extends Entity> extends EntityRenderer<T> {
+  private final BlockRenderDispatcher blocks;
+
   public static void register(IEventBus bus) {
     bus.addListener(
-        (EntityRenderersEvent.RegisterRenderers e) ->
-            e.registerEntityRenderer(MineLift.TYPE.get(), CageRenderer::new));
+        (EntityRenderersEvent.RegisterRenderers e) -> {
+          e.registerEntityRenderer(MineLift.TYPE.get(), CageRenderer::new);
+          e.registerEntityRenderer(FreightLift.TYPE.get(), CageRenderer::new);
+        });
     bus.addListener(
-        (RegisterMenuScreensEvent e) -> e.register(SurveyMenu.TYPE.get(), SurveyScreen::new));
-    bus.addListener(
-        (RegisterMenuScreensEvent e) -> e.register(LiftMenu.TYPE.get(), LiftScreen::new));
+        (RegisterMenuScreensEvent e) -> {
+          e.register(SurveyMenu.TYPE.get(), SurveyScreen::new);
+          e.register(LiftMenu.TYPE.get(), LiftScreen::new);
+          e.register(RestorationBench.MENU.get(), RestorationScreen::new);
+        });
+    if (net.neoforged.fml.ModList.get().isLoaded("create"))
+      net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+          net.neoforged.bus.api.EventPriority.HIGHEST, (InputEvent.MouseScrollingEvent event) -> parkedScroll(event));
+    bus.addListener((ModelEvent.RegisterAdditional e) -> DriveRenderer.register(e));
+    bus.addListener((ModelEvent.ModifyBakingResult e) -> aliases(e));
   }
 
-  private CageRenderer(EntityRendererProvider.Context c) {
-    super(c);
+  private static void parkedScroll(InputEvent.MouseScrollingEvent event) {
+    var mc = net.minecraft.client.Minecraft.getInstance();
+    if (mc.player == null || mc.player.isSpectator() || mc.player.isShiftKeyDown()
+        || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)
+        || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
+        || GirderElevator.parkedDrive(mc.level, hit.getBlockPos()) == null) return;
+    event.setCanceled(true);
+    mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+        "Right-click the controls with an empty hand to start the elevator"), true);
   }
 
-  private static ResourceLocation skin(String name) {
-    return ResourceLocation.fromNamespaceAndPath(
-        "descent_mines", "textures/entity/" + name + ".png");
+  // Keep old registry names loadable, but take their appearance from the active
+  // resource pack. The JSONs only point to stock vanilla fallbacks without Create.
+  private static void aliases(ModelEvent.ModifyBakingResult e) {
+    var models = e.getModels();
+    DriveRenderer.install(models);
+    for (var entry : BuiltInRegistries.BLOCK.entrySet()) {
+      var id = entry.getKey().location();
+      if (!id.getNamespace().equals("descent_mines")) continue;
+      if (id.getPath().equals("girder_drive")) continue;
+      var state =
+          MineEquipment.part(
+              switch (id.getPath()) {
+                case "survey_bench" -> "schematic_table";
+                case "ore_station", "cross_plate" -> "brass_casing";
+                case "ore_conveyor", "discharge_spout", "stack" -> "chute";
+                case "ore_load", "bin_wall", "bin_rim", "bin_gate", "ore_board" -> "item_vault";
+                case "cab_window", "cage_grille" -> "industrial_iron_window";
+                case "hoist_column", "guide_rail", "winding_cable", "hoist_brace" -> "metal_girder";
+                case "headlamp" -> "rose_quartz_lamp";
+                default -> "railway_casing";
+              });
+      if (state == null) continue;
+      var model = models.get(BlockModelShaper.stateToModelLocation(state));
+      if (model != null)
+        for (var old : entry.getValue().getStateDefinition().getPossibleStates())
+          models.put(BlockModelShaper.stateToModelLocation(old), model);
+      var item =
+          models.get(
+              ModelResourceLocation.inventory(BuiltInRegistries.BLOCK.getKey(state.getBlock())));
+      if (item != null) models.put(ModelResourceLocation.inventory(id), item);
+    }
   }
 
-  private static final ResourceLocation[] SKINS = {
-    skin("timber"), skin("copper"), skin("verdigris")
-  };
+  private CageRenderer(EntityRendererProvider.Context context) {
+    super(context);
+    blocks = context.getBlockRenderDispatcher();
+  }
 
   @Override
-  public ResourceLocation getTextureLocation(MineLift car) {
-    return SKINS[Math.clamp(car.style(), 0, 2)];
+  public ResourceLocation getTextureLocation(T lift) {
+    return TextureAtlas.LOCATION_BLOCKS;
   }
 
-  // Each face crops its own pixel rectangle from a 64x64 material patch.
-  // One model unit always spans one texel. No rescaled block faces.
-  private record Mesh(PoseStack.Pose pose, VertexConsumer out, int light) {
-    void vertex(int k, int x, int y, int z, int u, int v, int nx, int ny, int nz) {
-      out.addVertex(pose, x / 16f, y / 16f, z / 16f)
-          .setColor(-1)
-          .setUv((k % 4 * 64 + u) / 256f, (k / 4 * 64 + v) / 128f)
-          .setOverlay(OverlayTexture.NO_OVERLAY)
-          .setLight(k == 5 || k == 7 ? LightTexture.FULL_BRIGHT : light)
-          .setNormal(pose, nx, ny, nz);
-    }
+  private void draw(
+      PoseStack pose,
+      MultiBufferSource buf,
+      int light,
+      BlockState block,
+      double x,
+      double y,
+      double z) {
+    pose.pushPose();
+    pose.translate(x - .5, y, z - .5);
+    blocks.renderSingleBlock(block, pose, buf, light, OverlayTexture.NO_OVERLAY);
+    pose.popPose();
+  }
 
-    void box(int k, int x, int y, int z, int w, int h, int d) {
-      int a = x + w, b = y + h, c = z + d;
-      for (int n : new int[] {-1, 1}) {
-        int X = n > 0 ? a : x, Z = n > 0 ? c : z, Y = n > 0 ? b : y;
-        int L = n > 0 ? x : a, R = n > 0 ? a : x;
-        vertex(k, L, y, Z, 0, h, 0, 0, n);
-        vertex(k, R, y, Z, w, h, 0, 0, n);
-        vertex(k, R, b, Z, w, 0, 0, 0, n);
-        vertex(k, L, b, Z, 0, 0, 0, 0, n);
-        int F = n > 0 ? c : z, B = n > 0 ? z : c;
-        vertex(k, X, y, F, 0, h, n, 0, 0);
-        vertex(k, X, y, B, d, h, n, 0, 0);
-        vertex(k, X, b, B, d, 0, n, 0, 0);
-        vertex(k, X, b, F, 0, 0, n, 0, 0);
-        vertex(k, x, Y, F, 0, d, 0, n, 0);
-        vertex(k, a, Y, F, w, d, 0, n, 0);
-        vertex(k, a, Y, B, w, 0, 0, n, 0);
-        vertex(k, x, Y, B, 0, 0, 0, n, 0);
-      }
-    }
-
-    void model(int style, boolean closed) {
-      box(0, -24, 0, -24, 48, 3, 48);
-      box(0, -24, 42, -24, 48, 4, 48);
-      for (int a : new int[] {-23, 5}) box(1, a, 46, -4, 18, 2, 8);
-      box(2, -5, 46, -5, 10, 2, 10);
-      box(6, -10, 40, -5, 20, 2, 10);
-      for (int i = -1; i <= 1; i++) box(5, i * 6 - 2, 39, -4, 4, 1, 8);
-      for (int i : new int[] {-1, 1}) {
-        int x = i == 1 ? 19 : -24;
-        for (int j : new int[] {-1, 1}) {
-          int z = j == 1 ? 19 : -24;
-          box(1, x + 1, 3, z + 1, 3, 39, 3);
-          for (int y : new int[] {3, 16, 36}) box(2, x, y, z, 5, 6, 5);
-        }
-        for (int y : new int[] {5, 17, 36}) box(y == 17 ? 2 : 1, i * 21 - 2, y, -19, 4, 3, 38);
-        for (int j = -16; j <= 16; j += style == 0 ? 8 : 4)
-          box(style == 0 ? 1 : 3, i * 21 - 1, 3, j - 1, 2, 39, 2);
-        box(1, -19, 35, i * 21 - 2, 38, 7, 4);
-        // Protective metal shades and glowing lamp glass.
-        int u = i * 13;
-        box(6, u - 4, 35, 23, 8, 7, 1);
-        box(5, u - 3, 36, 24, 6, 5, 1);
-        box(2, u - 4, 41, 24, 8, 1, 2);
-        box(2, u - 4, 35, 24, 8, 1, 2);
-        box(6, u - 4, 35, -19, 8, 7, 1);
-        box(5, u - 3, 36, -18, 6, 5, 1);
-      }
-      box(1, -20, 3, -23, 40, 12, 4);
-      box(2, -20, 15, -23, 40, 3, 4);
-      for (int i = -16; i <= 16; i += style == 0 ? 8 : 4)
-        box(style == 0 ? 1 : 3, i - 1, 18, -22, 2, 17, 2);
-      box(4, -23, 0, 24, 46, 3, 1);
-      box(2, -8, 36, 23, 16, 5, 1);
-      box(6, -6, 37, 24, 12, 3, 1);
-      for (int j = -1; j <= 1; j++) box(j == 0 ? 7 : 5, j * 4 - 1, 38, 25, 2, 1, 1);
-      box(6, 12, 14, -19, 6, 14, 2);
-      for (int j = 0; j < 5; j++) box(j == 0 ? 7 : 2, 14, 16 + j * 2, -17, 2, 1, 1);
-      if (closed) {
-        for (int i = -16; i <= 16; i += 4) box(3, i - 1, 3, 20, 2, 32, 2);
-        box(4, -19, 16, 19, 38, 4, 4);
-      }
-    }
+  private static final class Palette {
+    private static final BlockState DECK =
+        MineEquipment.stock("train_trapdoor", Blocks.IRON_TRAPDOOR);
+    private static final BlockState GLASS =
+        MineEquipment.stock("framed_glass_trapdoor", Blocks.COPPER_TRAPDOOR);
+    private static final BlockState GIRDER = MineEquipment.stock("metal_girder", Blocks.IRON_BARS);
+    private static final BlockState CASE = MineEquipment.stock("railway_casing", Blocks.IRON_BLOCK);
+    private static final BlockState VAULT =
+        MineEquipment.stock("item_vault", Blocks.BARREL, "axis", "x");
+    private static final BlockState LIGHT =
+        MineEquipment.stock("rose_quartz_lamp", Blocks.OCHRE_FROGLIGHT, "powering", "true");
   }
 
   @Override
   public void render(
-      MineLift car, float yaw, float partial, PoseStack p, MultiBufferSource buf, int light) {
+      T lift, float yaw, float partial, PoseStack pose, MultiBufferSource buf, int light) {
+    pose.pushPose();
     int lit = LightTexture.pack(Math.max(12, LightTexture.block(light)), LightTexture.sky(light));
-    p.pushPose();
-    p.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-90f * car.rotation().ordinal()));
-    new Mesh(p.last(), buf.getBuffer(RenderType.entitySolid(getTextureLocation(car))), lit)
-        .model(car.style(), car.moving());
-    p.popPose();
-    super.render(car, yaw, partial, p, buf, light);
+    boolean freight = lift instanceof FreightLift;
+    if (lift instanceof MineLift m ? m.guided() : ((FreightLift) lift).guided()) {
+      boolean parked = lift instanceof MineLift m ? m.parkedBlocks() : ((FreightLift) lift).parkedBlocks();
+      // Only a pre-11.4 save in transit needs the legacy car renderer.
+      boolean gantry = lift instanceof MineLift m ? m.gantry() : ((FreightLift) lift).gantry();
+      if (!parked && !gantry) {
+        int turn = lift instanceof MineLift m ? m.rotation().ordinal() : ((FreightLift) lift).turn();
+        Rotation rotation = Rotation.values()[turn];
+        double height = net.minecraft.util.Mth.lerp(partial, lift.yOld, lift.getY());
+        pose.pushPose();
+        pose.translate(-.5, 0, -.5);
+        for (var part : GirderDrive.car(freight)) {
+          if (part.state().is(GirderDrive.BLOCK.get()))
+            DriveRenderer.render(lift.level(), lift.blockPosition(), part.offset().rotate(rotation),
+                part.state().rotate(rotation), height, pose, buf);
+        }
+        pose.popPose();
+        pose.mulPose(Axis.YP.rotationDegrees(-90 * turn));
+        for (var part : GirderDrive.car(freight)) {
+          if (part.state().is(GirderDrive.BLOCK.get())) continue;
+          var p = part.offset();
+          draw(pose, buf, lit, part.state(), p.getX(), p.getY(), p.getZ());
+        }
+        if (!freight) {
+          var gate = Palette.GLASS.setValue(BlockStateProperties.OPEN, true)
+              .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+          for (int t = 0; t < 3; t++) draw(pose, buf, lit, gate, 0, t, 1);
+        }
+      }
+    } else if (lift instanceof MineLift car) {
+      pose.mulPose(Axis.YP.rotationDegrees(-90 * car.rotation().ordinal()));
+      for (int i = -1; i <= 1; i++) {
+        for (int j = -1; j <= 1; j++) {
+          draw(pose, buf, lit, Palette.DECK, i, 0, j);
+          draw(pose, buf, lit, i == 0 || j == 0 ? Palette.GLASS : Palette.DECK, i, 42 / 16., j);
+        }
+        for (var d : Direction.Plane.HORIZONTAL) {
+          if (d == Direction.SOUTH && !car.moving()) continue;
+          var frame = d == Direction.SOUTH && i != 0 ? Palette.DECK : Palette.GLASS;
+          var panel =
+              frame
+                  .setValue(BlockStateProperties.OPEN, true)
+                  .setValue(BlockStateProperties.HORIZONTAL_FACING, d.getOpposite());
+          for (int t = 0; t < 2; t++)
+            draw(
+                pose,
+                buf,
+                lit,
+                panel,
+                d.getStepX() * 1.0 + i * d.getStepZ(),
+                t + 3 / 16.,
+                d.getStepZ() * 1.0 + i * d.getStepX());
+        }
+      }
+    } else if (lift instanceof FreightLift car) {
+      pose.mulPose(Axis.YP.rotationDegrees(-90 * car.turn()));
+      for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j++) {
+          draw(pose, buf, lit, Palette.CASE, i, 0, j);
+          draw(pose, buf, lit, i == 0 && j == 0 ? Palette.LIGHT : Palette.CASE, i, 4, j);
+          if (i != 0 && j != 0)
+            for (int t = 1; t <= 3; t++) draw(pose, buf, lit, Palette.GIRDER, i, t, j);
+          if (j == 0) {
+            draw(pose, buf, lit, Palette.VAULT, i, 1, 0);
+            draw(pose, buf, lit, Palette.DECK, i, 2, 0);
+          }
+          if (i == 0 && j == 1)
+            draw(pose, buf, lit, car.load() > 0 ? Palette.LIGHT : Palette.CASE, 0, 3, 1);
+        }
+    }
+    pose.popPose();
+    super.render(lift, yaw, partial, pose, buf, light);
   }
 }

@@ -21,8 +21,30 @@ final class SurveyLog extends SavedData {
     return history == null ? List.of() : List.copyOf(history.values());
   }
 
+  void widen(ServerLevel level, BlockPos bench, TrackPlanner.Layout line) {
+    var changed = new ArrayList<>(at(bench));
+    for (boolean forward : new boolean[] {false, true}) {
+      var r = forward ? line.routes().getLast() : line.routes().getFirst();
+      var d = forward ? r.exit() : r.exit().getOpposite();
+      var left = r.rail(forward ? r.length() : 1, forward ? 0 : 4);
+      var right = left.relative(d.getClockWise(), 4);
+      var pair = new SurveyMenu.Tip(left, d, true, 0);
+      if (!SurveyMenu.live(level, pair)) continue;
+      changed.removeIf(t -> t.pos().equals(left) || t.pos().equals(right));
+      changed.add(pair);
+    }
+    restore(bench, changed.subList(Math.max(0, changed.size() - 64), changed.size()));
+  }
+
+  void restore(BlockPos bench, List<SurveyMenu.Tip> tips) {
+    var history = new LinkedHashMap<BlockPos, SurveyMenu.Tip>();
+    for (var tip : tips) history.put(tip.pos(), tip);
+    ends.put(bench, history);
+    setDirty();
+  }
+
   void built(BlockPos bench, SurveyMenu.Route r) {
-    if (r.tip().existing() && r.crossover()) return;
+    if (r.upgrade() || r.tip().existing() && r.crossover()) return;
     var history = ends.computeIfAbsent(bench, k -> new LinkedHashMap<>());
     if (!r.tip().existing()) history.remove(r.tip().pos());
     if (r.spur() != 0) {

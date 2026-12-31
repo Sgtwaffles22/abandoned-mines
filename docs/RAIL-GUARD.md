@@ -1,6 +1,6 @@
-# Mine rail updates in 1.4.0-beta.3
+# Mine rail updates
 
-The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Create: Abandoned Mines. Remove the old guard JAR before starting. Install Create: Abandoned Mines 1.4.0-beta.3 on the server and every client. See the [installation guide](../README.md#compatibility).
+The dedicated server fix formerly distributed as Doodles Mine Guard is now part of Create: Abandoned Mines. Remove the old guard JAR before starting. Install the same version of Create: Abandoned Mines on the server and every client. See the [installation guide](../README.md#compatibility).
 
 ## Why exploration could stall
 
@@ -29,7 +29,7 @@ Train movement, rail removal and ordinary scheduled track updates outside these 
 
 ## Checking a server
 
-1. Confirm NeoForge lists the matching Create: Abandoned Mines version and only one copy of the companion. Verify the separate guard is absent.
+1. Confirm NeoForge lists the matching Create: Abandoned Mines version and only one copy of the mod. Verify the separate guard is absent.
 2. In a test world with Create 6.0.10 and Steam ’n’ Rails 1.8.2, explore several previously unvisited mine areas. The server logs `Processing mine track update` for matching work. Look for `Avoided … unloaded mine track reads` and `Spread … mine track updates` when those events happen. Each counter logs at powers of two.
 3. Sample `/neoforge tps` after moving, check ordinary track placement away from the mines, run `/save-all flush` and restart. Test a route across a previously unloaded boundary once both sides load.
 

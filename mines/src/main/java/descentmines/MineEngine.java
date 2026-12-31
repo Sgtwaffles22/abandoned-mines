@@ -21,9 +21,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class MineEngine {
   private MineEngine() {}
 
-  // The five-block deck overhangs the running gear by one block at each end.
-  private static final int END = 2;
-  private static final int BOGEY_OFFSET = 1;
+  // The seven-block deck overhangs the running gear by one block at each end.
+  private static final int END = WagonLayout.LONG.end;
+  private static final int BOGEY_OFFSET = WagonLayout.LONG.axle;
 
   public static UUID id(ServerLevel l, MineWorks.Site s) {
     return UUID.nameUUIDFromBytes(
@@ -54,7 +54,7 @@ public final class MineEngine {
     return Objects.requireNonNull(MineEquipment.part(name, props), name);
   }
 
-  private static CarriageBogey wheels(
+  static CarriageBogey wheels(
       ServerLevel level, TrackGraph graph, AbstractBogeyBlock<?> type, Vec3 at, Vec3 direction) {
     var delta = direction.scale(type.getWheelPointSpacing() * .5);
     var first = wheel(level, graph, at.add(delta), direction);
@@ -79,37 +79,40 @@ public final class MineEngine {
     var side = forward.getClockWise();
     for (var end : List.of(forward, forward.getOpposite())) {
       var cab = anchor.relative(end, BOGEY_OFFSET);
-      parts.put(cab, bogey.defaultBlockState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis()));
-      // Each stand sits over its bogey and faces the driver between the two.
-      parts.put(cab.above(), part("controls", "facing", end.getOpposite().getName()));
+      parts.put(
+          cab, bogey.defaultBlockState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis()));
+      // The controls must remain adjacent to the driver, even with a longer wheelbase.
+      var stand = anchor.relative(end);
+      parts.put(stand, part("industrial_iron_block"));
+      parts.put(stand.above(), part("controls", "facing", end.getOpposite().getName()));
+      parts.put(cab.above(), part("brass_casing"));
       var nose = anchor.relative(end, END);
       parts.put(nose, part("railway_casing"));
       parts.put(
           nose.above(),
           end == forward ? Blocks.OCHRE_FROGLIGHT.defaultBlockState() : part("brass_casing"));
       for (var outward : List.of(side, side.getOpposite())) {
+        parts.put(stand.relative(outward), part("industrial_iron_block"));
         var flank = cab.relative(outward);
         parts.put(flank, part("railway_casing"));
         if (end != forward) parts.put(flank.above(), part("light_gray_seat"));
         parts.put(nose.relative(outward), part("brass_casing"));
-        parts.put(
-            nose.relative(outward).above(), Blocks.WAXED_CUT_COPPER_SLAB.defaultBlockState());
+        parts.put(nose.relative(outward).above(), Blocks.WAXED_CUT_COPPER_SLAB.defaultBlockState());
       }
     }
     for (var outward : List.of(side, side.getOpposite())) {
       var step = anchor.relative(outward);
       parts.put(step, part("industrial_iron_block"));
-      // Hang the ladders outside the solid footplates. Their bottom rungs reach rail height.
+      // One short ladder outside each solid footplate.
       var ladder = part("brass_ladder", "facing", outward.getName());
       parts.put(step.relative(outward), ladder);
-      parts.put(step.relative(outward).below(), ladder);
     }
     return parts;
   }
 
-  // One block of daylight between five-block cars. Create measures coupling
+  // One block of daylight between seven-block cars. Create measures coupling
   // distance from the rear bogey of one carriage to the next leading bogey.
-  private static final int CENTERS = 6;
+  private static final int CENTERS = WagonLayout.LONG.pitch;
   private static final int COUPLING = CENTERS - 2 * BOGEY_OFFSET;
 
   private static Map<BlockPos, BlockState> wagon(
@@ -121,41 +124,80 @@ public final class MineEngine {
     for (int i = -END; i <= END; i++) {
       var at = deck.relative(forward, i);
       boolean end = Math.abs(i) == END;
-      parts.put(at, Math.abs(i) == BOGEY_OFFSET
-          ? bogey.defaultBlockState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis())
-          : end ? part("railway_casing") : steel);
+      parts.put(
+          at,
+          Math.abs(i) == BOGEY_OFFSET
+              ? bogey.defaultBlockState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis())
+              : end ? part("railway_casing") : steel);
       for (int sign : new int[] {-1, 1}) {
         var edge = at.relative(side, sign);
         parts.put(edge, end ? part("brass_casing") : steel);
-        parts.put(edge.above(), end ? rim :
-            Blocks.IRON_TRAPDOOR.defaultBlockState()
-                .setValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN, true)
-                .setValue(net.minecraft.world.level.block.TrapDoorBlock.FACING,
-                    sign > 0 ? side.getOpposite() : side));
+        parts.put(
+            edge.above(),
+            end
+                ? rim
+                : Blocks.IRON_TRAPDOOR
+                    .defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN, true)
+                    .setValue(
+                        net.minecraft.world.level.block.TrapDoorBlock.FACING,
+                        sign > 0 ? side.getOpposite() : side));
       }
       if (end) parts.put(at.above(), rim);
+      else if (Math.abs(i) == BOGEY_OFFSET) parts.put(at.above(), part("railway_casing"));
     }
     // Native mounted storage and actors. Either flank can dock after a turn.
     for (int k = -1; k <= 1; k++)
-      parts.put(deck.above().relative(forward, k), part("item_vault", "axis", forward.getAxis().getName()));
+      parts.put(
+          deck.above().relative(forward, k),
+          part("item_vault", "axis", forward.getAxis().getName()));
     for (var outward : List.of(side, side.getOpposite()))
-      parts.put(deck.above().relative(outward),
+      parts.put(
+          deck.above().relative(outward),
           part("portable_storage_interface", "facing", outward.getName()));
     return parts;
   }
 
   private static CarriageContraption assemble(
-      ServerLevel level, BlockPos center, Direction forward, AbstractBogeyBlock<?> bogey,
-      MineWorks.Kind kind, boolean engine) {
+      ServerLevel level,
+      BlockPos center,
+      Direction forward,
+      AbstractBogeyBlock<?> bogey,
+      MineWorks.Kind kind,
+      boolean engine) {
     var deck = center.above();
+    return assembleBody(
+        level,
+        deck,
+        forward,
+        // The leading bogey is the local origin, with the cab and wagons behind it.
+        engine ? model(deck, forward.getOpposite(), bogey, kind) : wagon(deck, forward, bogey),
+        END,
+        BOGEY_OFFSET,
+        engine ? 3 : 0,
+        0,
+        1);
+  }
+
+  static CarriageContraption assembleBody(
+      ServerLevel level,
+      BlockPos deck,
+      Direction forward,
+      Map<BlockPos, BlockState> parts,
+      int end,
+      int offset,
+      int seats,
+      int cab,
+      int height) {
+    boolean engine = seats > 0;
     // Create assembles from the leading bogey toward the trailing one. Its
     // local assembly direction points opposite the leading wheel's travel.
-    var anchor = deck.relative(forward, -BOGEY_OFFSET);
-    var parts = engine ? model(deck, forward, bogey, kind) : wagon(deck, forward, bogey);
+    var anchor = deck.relative(forward, -offset);
+
     var bounds =
         SuperGlueEntity.span(
-            deck.relative(forward, -END).relative(forward.getClockWise(), -1),
-            deck.relative(forward, END).relative(forward.getClockWise(), 1).above());
+            deck.relative(forward, -end).relative(forward.getClockWise(), -1),
+            deck.relative(forward, end).relative(forward.getClockWise(), 1).above(height));
     if (!level
         .getEntities(
             (net.minecraft.world.entity.Entity) null,
@@ -172,19 +214,17 @@ public final class MineEngine {
     glue.add(new SuperGlueEntity(level, bounds));
     // Bond the outside ladders to the footplates separately. Never glue the rails
     // underneath the deck or include a neighboring structure in the assembly.
-    if (engine) for (var outward : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
-      var step = deck.relative(outward);
-      var top = step.relative(outward);
-      var ladder = SuperGlueEntity.span(top, top.below());
-      if (!level.hasChunkAt(top)
-          || !level.getBlockState(top).isAir()
-          || !level.getBlockState(top.below()).isAir()
-          || !level.getBlockState(top.above()).isAir()
-          || !level.getEntities((net.minecraft.world.entity.Entity) null, ladder,
-              e -> !e.isSpectator()).isEmpty()) return null;
-      glue.add(new SuperGlueEntity(level, SuperGlueEntity.span(step, top)));
-      glue.add(new SuperGlueEntity(level, ladder));
-    }
+    if (engine)
+      for (var outward : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
+        var step = deck.relative(forward, cab).relative(outward);
+        var ladder = step.relative(outward);
+        if (!level.hasChunkAt(ladder)
+            || !level.getBlockState(ladder).isAir()
+            || !level.getBlockState(ladder.above()).isAir()
+            || !level.getEntities((net.minecraft.world.entity.Entity) null,
+                new AABB(ladder), e -> !e.isSpectator()).isEmpty()) return null;
+        glue.add(new SuperGlueEntity(level, SuperGlueEntity.span(step, ladder)));
+      }
     var body = new CarriageContraption(forward);
     // Assemble only in verified empty space. Never consume neighboring scenery or player blocks.
     var placed = new ArrayList<BlockPos>();
@@ -194,14 +234,15 @@ public final class MineEngine {
         placed.add(e.getKey());
       }
       for (var bond : glue) if (!level.addFreshEntity(bond)) return null;
-      var driver = deck.above().subtract(anchor);
+      var driver = deck.relative(forward, cab).above().subtract(anchor);
       if (!body.assemble(level, anchor)
-          || !deck.relative(forward, BOGEY_OFFSET).equals(body.getSecondBogeyPos())
-          || (engine && (!body.hasForwardControls()
-              || !body.hasBackwardControls()
-              || body.getSeats().size() != 3
-              || !body.inControl(driver, forward)
-              || !body.inControl(driver, forward.getOpposite())))
+          || !deck.relative(forward, offset).equals(body.getSecondBogeyPos())
+          || (engine
+              && (!body.hasForwardControls()
+                  || !body.hasBackwardControls()
+                  || body.getSeats().size() != seats
+                  || !body.inControl(driver, forward)
+                  || !body.inControl(driver, forward.getOpposite())))
           || body.getBlocks().size() != parts.size())
         throw new IllegalStateException(
             "Incomplete mine engine "
@@ -217,10 +258,13 @@ public final class MineEngine {
       for (var local : body.getBlocks().keySet())
         if (!parts.containsKey(anchor.offset(local)))
           throw new IllegalStateException("Unexpected attachment " + local);
+      // This is where Create transfers the glue volumes into the carriage.
+      // Without this step the train drives, but comes apart on its first edit.
+      body.removeBlocksFromWorld(level, BlockPos.ZERO);
     } catch (com.simibubi.create.content.contraptions.AssemblyException e) {
       throw new IllegalStateException("Mine engine assembly failed", e);
     } finally {
-      for (var bond : glue) bond.discard();
+      for (var bond : glue) if (!bond.isRemoved()) bond.discard();
       for (var p : placed.reversed())
         if (level.getBlockState(p).is(parts.get(p).getBlock()))
           level.setBlock(p, Blocks.AIR.defaultBlockState(), 2 | 16);
@@ -233,7 +277,9 @@ public final class MineEngine {
     if (!level.getServer().isSameThread() || !MineTrack.get().narrow()) return false;
     UUID id = id(level, s);
     if (Create.RAILWAYS.trains.containsKey(id)) return true;
-    var center = s.at(0, s.bottom(), s.kind() == MineWorks.Kind.COPPER ? 8 : 10);
+    // Keep the complete consist between Copper Crown's crossovers at ±15.
+    boolean twin = s.kind() == MineWorks.Kind.COPPER;
+    var center = s.at(twin ? CENTERS : 0, s.bottom(), twin ? 8 : 10);
     var forward = s.rotation().rotate(Direction.EAST);
     if (!level.isPositionEntityTicking(center)) return false;
     var track = s.swapsAxes() ? MineTrack.get().south() : MineTrack.get().east();
@@ -245,7 +291,8 @@ public final class MineEngine {
     if (!(type instanceof AbstractBogeyBlock<?> bogey)) return false;
     var direction = Vec3.atLowerCornerOf(forward.getNormal());
     var offset = direction.scale(BOGEY_OFFSET);
-    var centers = List.of(center, center.relative(forward, -CENTERS), center.relative(forward, -2 * CENTERS));
+    var centers =
+        List.of(center, center.relative(forward, -CENTERS), center.relative(forward, -2 * CENTERS));
     for (var graph : Create.RAILWAYS.trackNetworks.values()) {
       var cars = new ArrayList<Carriage>();
       for (var at : centers) {

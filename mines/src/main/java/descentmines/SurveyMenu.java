@@ -37,7 +37,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public static final int R = 88, SIZE = R * 2 + 1, MAX_TIPS = 12;
   // Preserve the ten flat routes. A run of n units has n rises and n drops.
   public static final int FLAT = 10, CROSSOVER = FLAT + 2 * (1 + 2 + 3 + 4), 
-      SPUR_LEFT = CROSSOVER + 1, SPUR_RIGHT = SPUR_LEFT + 4, OPTIONS = SPUR_RIGHT + 4;
+      SPUR_LEFT = CROSSOVER + 1, SPUR_RIGHT = SPUR_LEFT + 4, UPGRADES = SPUR_RIGHT + 4, OPTIONS = UPGRADES + 10;
   public static final int BUILD = MAX_TIPS * OPTIONS;
   public static final int SELECT_TRACK = -2;
 
@@ -57,9 +57,41 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public final BlockPos bench;
   public BlockPos center;
   public int revision;
+  public String message = "";
+  public boolean failed;
+  public HaulMenu.Page haul;
+  public RailTraffic.Page traffic;
+  public DispatchMenu.Report report;
+  public LineMenu.Page network;
+  public MiningMenu.Page mining;
+  long lastMine = -100, lastMineRead = -100;
+  long lastNetwork = -100, lastOrder = -100;
+  Object inspectedSchedule;
+  long lastDispatch = -100, lastInspection = -100;
+  private RailTraffic monitor;
+  long lastHaul = -100;
   public List<Tip> saved;
   public byte[] map;
   private ServerPlayer reader;
+  MineWorks.Kind stationStyle;
+  private final PlanSession planner = new PlanSession();
+  public PlanPackets.Report planReport;
+  public int undoToken;
+  public PlanPackets.Chart chart;
+  long lastChart = -100;
+
+  void plan(ServerPlayer player, PlanPackets.Order order) {
+    if (queued != null || planner.busy()) return;
+    reader = player;
+    release();
+    planner.begin(player, this, order);
+  }
+
+  void completed(BlockPos focus, String message) {
+    selectedTrack = null;
+    center = focus;
+    refresh(reader.serverLevel(), message, false);
+  }
   private SurveyChunks chunks;
   private long lastScan = -100;
   private SurveyPackets.Request queued;
@@ -71,13 +103,15 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public enum Reason {
     UNLOADED("Unsurveyed"),
     WORLD_LIMIT("World limit"),
-    BLOCK("Will replace"),
+    BLOCK("Clear route first"),
     PROTECTED("Protected area"),
     DENIED("Excavation denied"),
     OCCUPIED("Clear the work site"),
     BENCH("Protected bench"),
     STRAIGHT("Need straight rail"),
-    JUNCTION("Junction overlaps");
+    JUNCTION("Junction overlaps"),
+    EQUIPMENT("Railway equipment"),
+    NO_ROOM("No signal space");
 
     public final String label;
 
@@ -92,7 +126,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
     }
 
     public String description() {
-      String name = block == null ? reason.label : block.getName().getString();
+      String name = block == null ? reason.label : "Clear " + block.getName().getString();
       return name + " at " + pos.toShortString();
     }
 
@@ -146,6 +180,11 @@ public final class SurveyMenu extends AbstractContainerMenu {
     public Route route(int option) {
       if (option < 0 || option >= OPTIONS) throw new IllegalArgumentException("Invalid route");
       if (existing && option < CROSSOVER) throw new IllegalArgumentException("Not a junction");
+      if (option >= UPGRADES) {
+        if (!existing) throw new IllegalArgumentException("Select existing track");
+        var job = Job.values()[1 + (option - UPGRADES) / 2];
+        return new Route(this, 16, direction, 0, false, 0, job, (option - UPGRADES) % 2 == 1);
+      }
       if (option >= SPUR_LEFT) {
         int blocks = 8 * (1 + (option - SPUR_LEFT) % 4);
         return new Route(this, 16, direction, 0, false, option < SPUR_RIGHT ? -blocks : blocks);
@@ -170,7 +209,55 @@ public final class SurveyMenu extends AbstractContainerMenu {
     }
   }
 
-  public record Route(Tip tip, int length, Direction exit, int rise, boolean crossover, int spur) {
+  public enum Job {
+    NONE("", 0, 0, 0), PLATFORM("Platform", 8, 24, 0), LOAD("Load", 16, 32, 0),
+    UNLOAD("Unload", 16, 32, 0), LOOP("Passing loop", 12, 24, 48), MINE("Mine", 32, 48, 0);
+
+    public final String label;
+    private final int[] cost;
+
+    Job(String label, int iron, int planks, int rails) {
+      this.label = label;
+      cost = new int[] {iron, planks, rails};
+    }
+
+    public boolean freight() {
+      return this == LOAD || this == UNLOAD || this == MINE;
+    }
+
+    public int option(boolean right) {
+      return UPGRADES + 2 * (ordinal() - 1) + (right ? 1 : 0);
+    }
+  }
+
+  public record Route(Tip tip, int length, Direction exit, int rise, boolean crossover, int spur,
+                      Job job, boolean right) {
+    public Route(Tip tip, int length, Direction exit, int rise, boolean crossover, int spur) {
+      this(tip, length, exit, rise, crossover, spur, Job.NONE, false);
+    }
+
+    public boolean upgrade() {
+      return job != Job.NONE;
+    }
+
+    public int reach() {
+      return job == Job.LOOP ? 20 : job.freight() ? WagonLayout.LONG.stop + 1 : 10;
+    }
+
+    public int stationOffset() {
+      return (right ? -1 : 1) * (job.freight() ? WagonLayout.LONG.stop : 8);
+    }
+
+    public Direction side() {
+      return right ? exit.getClockWise() : exit.getCounterClockWise();
+    }
+
+    // On a pair, always work on the chosen outside edge. Positive offsets
+    // run along the selected rail, then outward from it towards the platform.
+    public BlockPos site(int along, int across) {
+      return rail(8 + along, tip.twin && right ? 4 : 0).relative(side(), across);
+    }
+
     public Route(Tip tip, int length, Direction exit, int rise) {
       this(tip, length, exit, rise, false, 0);
     }
@@ -273,11 +360,13 @@ public final class SurveyMenu extends AbstractContainerMenu {
     }
 
     public BlockPos destination() {
+      if (upgrade()) return site(0, 4);
       if (tip.existing && crossover) return center(8);
       return spur == 0 ? at(length) : branch(Math.abs(spur));
     }
 
     public int cost(int ingredient) {
+      if (upgrade()) return job.cost[ingredient];
       int main = tip.existing ? 0 : (tip.twin ? 2 : 1) * length;
       int units = (main + Math.abs(spur) + (tip.existing && crossover ? 16 : 0)) / 8;
       if (crossover && ingredient == 2) return main + 16;
@@ -330,6 +419,11 @@ public final class SurveyMenu extends AbstractContainerMenu {
   }
 
   void apply(int revision, Snapshot page) {
+    traffic = null;
+    inspectedSchedule = null;
+    report = null;
+    network = null;
+    monitor = null;
     this.revision = revision;
     center = page.center;
     map = page.map;
@@ -384,20 +478,26 @@ public final class SurveyMenu extends AbstractContainerMenu {
   static void open(ServerPlayer p, BlockPos pos) {
     var history = SurveyLog.get(p.serverLevel()).at(pos);
     var focus = history.isEmpty() ? pos : history.getLast().pos;
-    var page = scan(p, pos, focus, null);
+    var site = MineWorks.at(p.serverLevel(), pos);
+    var style = site != null && (site.surveyBench().equals(pos)
+        || site.at(4, site.bottom(), 5).equals(pos)) ? site.kind() : null;
+    var page = scan(p, pos, focus, null, style);
     p.openMenu(
         new SimpleMenuProvider(
-            (id, inv, who) -> new SurveyMenu(id, pos, page), Component.literal("Mine survey")),
+            (id, inv, who) -> {
+              var menu = new SurveyMenu(id, pos, page);
+              menu.reader = p;
+              menu.stationStyle = style;
+              return menu;
+            }, Component.literal("Mine survey")),
         b -> {
           b.writeBlockPos(pos);
           page.write(b);
         });
   }
 
-  private static Snapshot scan(ServerPlayer p, BlockPos bench, BlockPos pos, BlockPos selectedTrack) {
-    var l = p.serverLevel();
+  static byte[] terrain(ServerLevel l, BlockPos pos, List<Tip> raw) {
     byte[] map = new byte[SIZE * SIZE];
-    var raw = new ArrayList<Tip>();
     var track = MineTrack.get();
     net.minecraft.world.level.chunk.LevelChunk chunk = null;
     for (int z = -R; z <= R; z++)
@@ -416,7 +516,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
                     : state.liquid() || !state.getFluidState().isEmpty()
                         ? (state.is(net.minecraft.world.level.block.Blocks.LAVA) ? LAVA : WATER)
                         : TunnelPlan.rock(state) ? ROCK : BUILT;
-        if (!rail || (state != track.east() && state != track.south() && !track.crossing(state))) continue;
+        if (raw == null || !rail || (state != track.east() && state != track.south() && !track.crossing(state))) continue;
         for (var d : Direction.Plane.HORIZONTAL) {
           if (!end(l, at, d)) continue;
           // A twin line has one offer, anchored on the left track facing outward.
@@ -424,6 +524,15 @@ public final class SurveyMenu extends AbstractContainerMenu {
           raw.add(new Tip(at, d, end(l, at.relative(d.getClockWise(), 4), d), 0));
         }
       }
+    return map;
+  }
+
+  private static Snapshot scan(ServerPlayer p, BlockPos bench, BlockPos pos, BlockPos selectedTrack,
+      MineWorks.Kind stationStyle) {
+    var l = p.serverLevel();
+    var raw = new ArrayList<Tip>();
+    var track = MineTrack.get();
+    var map = terrain(l, pos, raw);
     var history = SurveyLog.get(l).at(bench);
     for (var t : history) {
       if (t.pos.getY() != pos.getY()) continue;
@@ -442,14 +551,15 @@ public final class SurveyMenu extends AbstractContainerMenu {
     for (var t : raw) {
       long mask = 0, glass = 0, bridge = 0;
       boolean ready = t.existing || known(l, t);
-      for (int i = t.existing ? CROSSOVER : 0; i < OPTIONS; i++) {
+      for (int i = t.existing ? CROSSOVER : 0; i < (t.existing ? OPTIONS : UPGRADES); i++) {
         if (i == CROSSOVER && (!t.twin || !MineTrack.get().narrow())) continue;
         var route = t.route(i);
-        var plan = ready ? new TunnelPlan(l, route) : null;
+        if (route.job == Job.LOOP && t.twin || route.job.freight() && !track.narrow()) continue;
+        var plan = ready ? new TunnelPlan(l, route, stationStyle) : null;
         var problem = ready ? plan.preview(l) : new Problem(Reason.UNLOADED, t.pos);
         if (ready && plan.structures.glass) glass |= 1L << i;
         if (ready && plan.structures.bridge) bridge |= 1L << i;
-        if (problem == null || problem.reason == Reason.BLOCK) mask |= 1L << i;
+        if (problem == null) mask |= 1L << i;
         if (problem != null) problems.put(tips.size() * OPTIONS + i, problem);
       }
       tips.add(new Tip(t.pos, t.direction, t.twin, mask, glass, bridge, t.existing));
@@ -486,7 +596,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
     return true;
   }
 
-  private static boolean live(ServerLevel l, Tip t) {
+  static boolean live(ServerLevel l, Tip t) {
     if (t.existing) {
       var current = junctionAt(l, t.pos);
       return current != null && current.pos.equals(t.pos) && current.direction == t.direction
@@ -498,10 +608,23 @@ public final class SurveyMenu extends AbstractContainerMenu {
   }
 
   void request(ServerPlayer p, SurveyPackets.Request req) {
-    if (req.revision() != revision || preparing) return;
+    if (req.revision() != revision || queued != null || planner.busy()) return;
     int action = req.action();
     if (action >= BUILD) {
-      if (action < 2 * BUILD && queued == null) clickMenuButton(p, action - BUILD);
+      int index = action - BUILD;
+      if (index >= tips.size() * OPTIONS) return;
+      var tip = tips.get(index / OPTIONS);
+      if (!tip.allowed(index % OPTIONS)) return;
+      // The preview can outlive its tickets. Pin the confirmed route while
+      // checking it, even if the player is still at the original bench.
+      reader = p;
+      release();
+      chunks = new SurveyChunks(p.serverLevel(), tip.route(index % OPTIONS));
+      if (chunks.ready()) clickMenuButton(p, index);
+      else {
+        queued = req;
+        preparing = true;
+      }
       return;
     }
     if (action < SELECT_TRACK || action >= tips.size() * OPTIONS) return;
@@ -522,8 +645,22 @@ public final class SurveyMenu extends AbstractContainerMenu {
     long now = l.getGameTime();
     if (now - lastScan < 5) return;
     if (preparing) {
-      if (!chunks.ready() && now - chunks.started < 400) return;
+      if (!chunks.ready()) {
+        if (now - chunks.started < 400) return;
+        preparing = false;
+        queued = null;
+        release();
+        refresh(l, "Terrain still loading. Try again.", true);
+        return;
+      }
       preparing = false;
+      if (queued.action() >= BUILD) {
+        int index = queued.action() - BUILD;
+        queued = null;
+        // The server still rechecks the live rails, materials and permissions.
+        clickMenuButton(reader, index);
+        return;
+      }
     } else if (queued.action() >= 0) {
       int index = queued.action();
       var issue = problems.get(index);
@@ -549,12 +686,16 @@ public final class SurveyMenu extends AbstractContainerMenu {
   }
 
   private void refresh(ServerLevel l) {
+    refresh(l, "", false);
+  }
+
+  private void refresh(ServerLevel l, String message, boolean failed) {
     lastScan = l.getGameTime();
     if (selectedTrack != null && !onPage(center, selectedTrack)) selectedTrack = null;
-    var page = scan(reader, bench, center, selectedTrack);
+    var page = scan(reader, bench, center, selectedTrack, stationStyle);
     apply(revision + 1, page);
     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(
-        reader, new SurveyPackets.Page(containerId, revision, page));
+        reader, new SurveyPackets.Page(containerId, revision, page, message, failed));
   }
 
   private void release() {
@@ -566,21 +707,27 @@ public final class SurveyMenu extends AbstractContainerMenu {
   public void broadcastChanges() {
     super.broadcastChanges();
     service();
-    if (chunks != null && reader.serverLevel().getGameTime() - chunks.started >= 580) {
-      release();
-      if (reader.containerMenu == this && stillValid(reader)) refresh(reader.serverLevel());
+    if (reader != null && reader.containerMenu == this && stillValid(reader)) {
+      if (planner.busy()) planner.tick(reader, this);
+      if (monitor == null) monitor = new RailTraffic();
+      monitor.update(reader, this);
     }
+    // Ticket expiry must not change the offer revision under a green Build button.
+    if (chunks != null && !preparing && reader.serverLevel().getGameTime() - chunks.started >= 580)
+      release();
   }
 
   @Override
   public void removed(Player player) {
     release();
+    planner.close();
     queued = null;
+    monitor = null;
     reader = null;
     super.removed(player);
   }
 
-  private static boolean end(ServerLevel l, BlockPos at, Direction d) {
+  static boolean end(ServerLevel l, BlockPos at, Direction d) {
     var track = MineTrack.get();
     var rail = d.getAxis() == Direction.Axis.X ? track.east() : track.south();
     for (int k = 0; k < 3; k++) {
@@ -616,18 +763,27 @@ public final class SurveyMenu extends AbstractContainerMenu {
   }
 
   public static boolean affordable(Player p, Route route) {
+    return affordable(p, route::cost);
+  }
+
+  static boolean affordable(Player p, java.util.function.IntUnaryOperator cost) {
     if (p.isCreative()) return true;
-    for (int i = 0; i < 3; i++) if (have(p, i) < route.cost(i)) return false;
+    for (int i = 0; i < 3; i++) if (have(p, i) < cost.applyAsInt(i)) return false;
     return true;
   }
 
-  static void pay(ServerPlayer p, Route route) {
+  static void pay(ServerPlayer p, java.util.function.IntUnaryOperator cost) {
+    pay(p, cost, null);
+  }
+
+  static void pay(ServerPlayer p, java.util.function.IntUnaryOperator cost, List<ItemStack> receipt) {
     if (p.isCreative()) return;
     for (int i = 0; i < 3; i++) {
-      int left = route.cost(i);
+      int left = cost.applyAsInt(i);
       for (var stack : p.getInventory().items)
         if (!stack.isEmpty() && matches(stack, i)) {
           int used = Math.min(left, stack.getCount());
+          if (receipt != null && used > 0) receipt.add(stack.copyWithCount(used));
           stack.shrink(used);
           left -= used;
           if (left == 0) break;
@@ -642,6 +798,7 @@ public final class SurveyMenu extends AbstractContainerMenu {
     if (!(player instanceof ServerPlayer p)
         || p.containerMenu != this
         || !stillValid(p)
+        || planner.busy()
         || index < 0
         || index >= OPTIONS * tips.size()) return false;
     Tip t = tips.get(index / OPTIONS);
@@ -652,26 +809,25 @@ public final class SurveyMenu extends AbstractContainerMenu {
     String error;
     if (!live(l, t)) error = "This rail end changed. Survey again.";
     else if (!affordable(p, r)) error = "Missing construction materials.";
-    else error = TunnelPlan.build(p, r);
+    else error = TunnelPlan.build(p, r, stationStyle);
     if (error == null) {
+      planner.invalidate();
       SurveyLog.get(l).built(bench, r);
       selectedTrack = null;
       if (!t.existing) center = r.at(r.length());
-      else if (!r.crossover()) center = r.destination();
+      else if (!r.crossover() && !r.upgrade()) center = r.destination();
     }
+    String result = error != null ? error :
+        r.upgrade() ? "Built " + r.job.label + " at " + r.destination().toShortString()
+        : t.existing ? (r.crossover ? "Built crossover at " : "Built turn to ")
+            + r.destination().toShortString()
+        : "Built " + (r.length + Math.abs(r.spur)) + " blocks to " + r.at(r.length).toShortString();
     // Keep the same screen and zoom. A new revision invalidates duplicate clicks.
     if (valid(p, bench)) {
       reader = p;
-      refresh(l);
+      refresh(l, result, error != null);
     } else p.closeContainer();
-    p.displayClientMessage(
-        Component.literal(
-            error == null
-                ? t.existing ? (r.crossover ? "Built crossover at " : "Built turn to ")
-                    + r.destination().toShortString()
-                    : "Built " + (r.length + Math.abs(r.spur)) + " blocks to " + r.at(r.length).toShortString()
-                : error),
-        true);
+    p.displayClientMessage(Component.literal(result), true);
     return error == null;
   }
 }

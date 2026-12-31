@@ -21,7 +21,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-public final class SurveyBench extends Block {
+public class SurveyBench extends Block {
   private static final DeferredRegister<Block> BLOCKS =
       DeferredRegister.create(Registries.BLOCK, "descent_mines");
   private static final DeferredRegister<Item> ITEMS =
@@ -38,10 +38,11 @@ public final class SurveyBench extends Block {
     BLOCKS.register(bus);
     ITEMS.register(bus);
     SurveyMenu.register(bus);
+    RestorationBench.register(bus);
     NeoForge.EVENT_BUS.addListener(SurveyBench::protectBench);
   }
 
-  private SurveyBench() {
+  protected SurveyBench() {
     super(Properties.ofFullCopy(Blocks.CARTOGRAPHY_TABLE)
         .strength(-1.0F, 3600000.0F)
         .pushReaction(PushReaction.BLOCK)
@@ -50,7 +51,7 @@ public final class SurveyBench extends Block {
   }
 
   private static void protectBench(BlockEvent.BreakEvent event) {
-    if (event.getState().is(BLOCK.get())) event.setCanceled(true);
+    if (event.getState().getBlock() instanceof SurveyBench) event.setCanceled(true);
   }
 
   // Creative bypasses hardness and predicts block removal before the server responds.
