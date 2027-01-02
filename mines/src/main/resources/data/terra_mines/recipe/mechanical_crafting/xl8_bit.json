@@ -1,0 +1,35 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": false,
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "SDS",
+    "IPI"
+  ],
+  "key": {
+    "I": {
+      "item": "create:iron_sheet"
+    },
+    "S": {
+      "item": "minecraft:diamond"
+    },
+    "P": {
+      "item": "create:mechanical_drill"
+    },
+    "D": {
+      "item": "terra_mines:crawler_drive"
+    }
+  },
+  "result": {
+    "id": "terra_mines:xl8_bit",
+    "count": 1
+  },
+  "show_notification": false
+}

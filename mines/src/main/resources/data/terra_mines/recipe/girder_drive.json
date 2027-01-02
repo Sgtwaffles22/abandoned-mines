@@ -1,0 +1,13 @@
+{
+  "neoforge:conditions": [{"type":"neoforge:mod_loaded","modid":"create"}],
+  "type":"minecraft:crafting_shaped",
+  "category":"redstone",
+  "pattern":[" G ","CBC"," S "],
+  "key":{
+    "G":{"item":"create:metal_girder"},
+    "B":{"item":"create:brass_casing"},
+    "S":{"item":"create:shaft"},
+    "C":{"item":"create:cogwheel"}
+  },
+  "result":{"id":"terra_mines:girder_drive","count":1}
+}

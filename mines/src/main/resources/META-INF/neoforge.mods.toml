@@ -2,34 +2,27 @@ modLoader="javafml"
 loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
-modId="descent_mines"
-version="1.3.4"
-displayName="The Long Descent – Abandoned Mines"
+modId="terra_mines"
+version="29.3.beta"
+displayName="Create: Abandoned Mines"
 description="Industrial ruins, repairable mine lifts and procedural deep rail galleries."
 [[mixins]]
-config="descent_mines.mixins.json"
-[[dependencies.descent_mines]]
-modId="descent"
-type="required"
-# Keep a stable minimum and allow later 3.x releases without a new companion per patch.
-versionRange="[3.9.0,4.0.0)"
-ordering="AFTER"
-side="BOTH"
-[[dependencies.descent_mines]]
+config="terra_mines.mixins.json"
+[[dependencies.terra_mines]]
 modId="neoforge"
 type="required"
 versionRange="[21.1.0,21.2)"
 ordering="NONE"
 side="BOTH"
-[[dependencies.descent_mines]]
+[[dependencies.terra_mines]]
 modId="minecraft"
 type="required"
 versionRange="[1.21.1]"
 ordering="NONE"
 side="BOTH"
-[[dependencies.descent_mines]]
+[[dependencies.terra_mines]]
 modId="doodles_mine_guard"
 type="incompatible"
 versionRange="[0,)"
-reason="Remove Doodles Mine Guard. Abandoned Mines 1.3.4 includes the rail fix."
+reason="Remove Doodles Mine Guard. Create: Abandoned Mines includes the rail fix."
 side="BOTH"

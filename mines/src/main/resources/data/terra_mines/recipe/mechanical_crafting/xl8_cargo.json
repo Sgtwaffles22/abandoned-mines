@@ -1,0 +1,35 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": false,
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "SDS",
+    "IPI"
+  ],
+  "key": {
+    "I": {
+      "item": "create:iron_sheet"
+    },
+    "S": {
+      "item": "create:andesite_casing"
+    },
+    "P": {
+      "item": "create:item_vault"
+    },
+    "D": {
+      "item": "terra_mines:crawler_drive"
+    }
+  },
+  "result": {
+    "id": "terra_mines:xl8_cargo",
+    "count": 1
+  },
+  "show_notification": false
+}

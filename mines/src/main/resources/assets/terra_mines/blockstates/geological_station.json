@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "terra_mines:block/geological_station",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "terra_mines:block/geological_station",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "terra_mines:block/geological_station",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "terra_mines:block/geological_station",
+      "y": 270
+    }
+  }
+}
