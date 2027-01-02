@@ -33,7 +33,7 @@ Discover forgotten mines, restore their machinery and build a working undergroun
 | Steam ’n’ Rails 1.8.2 | Optional; adds narrow-gauge trains when Create is installed |
 | [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda) | Optional; supports deep terrain presets |
 
-Without Create, mines use the original elevators and vanilla rails. No separate Terra Core installation is required. Keep your terrain mod installed in existing Terra Profunda worlds, remove the obsolete standalone Doodles Mine Guard, and back up saves before updating. Use matching mod versions on the server and clients.
+Without Create, mines use the original elevators and vanilla rails. No separate Terra Core installation is required. Keep your terrain mod installed in existing Terra Profunda worlds and back up saves before updating. Use matching mod versions on the server and clients.
 
 ## Guides
 
