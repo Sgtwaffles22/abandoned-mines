@@ -1,4 +1,4 @@
-package descentmines.client;
+package terramines.client;
 
 /** Run with DriveKinematics.java on Java 21, without starting a game. */
 public final class DriveTest {

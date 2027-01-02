@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " C ",
+    "SGS",
+    "BBB"
+  ],
+  "key": {
+    "C": {
+      "item": "create:brass_casing"
+    },
+    "S": {
+      "item": "create:shaft"
+    },
+    "G": {
+      "item": "create:large_cogwheel"
+    },
+    "B": {
+      "item": "create:metal_girder"
+    }
+  },
+  "result": {
+    "id": "terra_mines:power_dock",
+    "count": 1
+  }
+}

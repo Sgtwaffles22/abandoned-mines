@@ -1,11 +1,11 @@
 package testmod;
 
 import static testmod.Probe.require;
-import static descentmines.SurveyMenu.*;
-import static descentmines.TrackPlanner.*;
-import static descentmines.PlanPackets.*;
+import static terramines.SurveyMenu.*;
+import static terramines.TrackPlanner.*;
+import static terramines.PlanPackets.*;
 import com.mojang.authlib.GameProfile;
-import descentmines.*;
+import terramines.*;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.server.level.*;

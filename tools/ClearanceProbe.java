@@ -1,8 +1,8 @@
 package testmod;
 
 import static testmod.Probe.require;
-import descentmines.*;
-import descentmines.TrackPlanner.*;
+import terramines.*;
+import terramines.TrackPlanner.*;
 import com.mojang.authlib.GameProfile;
 import java.util.*;
 import net.minecraft.core.*;

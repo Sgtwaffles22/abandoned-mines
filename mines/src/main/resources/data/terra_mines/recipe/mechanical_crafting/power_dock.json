@@ -1,0 +1,35 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": false,
+  "category": "misc",
+  "pattern": [
+    "SCS",
+    "BGB",
+    " B "
+  ],
+  "key": {
+    "C": {
+      "item": "create:brass_casing"
+    },
+    "S": {
+      "item": "create:shaft"
+    },
+    "G": {
+      "item": "create:large_cogwheel"
+    },
+    "B": {
+      "item": "create:metal_girder"
+    }
+  },
+  "result": {
+    "id": "terra_mines:power_dock",
+    "count": 1
+  },
+  "show_notification": false
+}

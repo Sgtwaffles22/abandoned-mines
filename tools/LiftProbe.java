@@ -5,7 +5,7 @@ import com.simibubi.create.content.contraptions.gantry.GantryContraptionEntity;
 import static testmod.Probe.require;
 
 import com.mojang.authlib.GameProfile;
-import descentmines.*;
+import terramines.*;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -175,8 +175,86 @@ final class MineProbe {
       }
       require(lamps.equals(Set.of("RED", "GREEN")), "approach " + a + " " + lamps);
     }
+    try { schedule(level,site,player); } catch(Exception ex) { throw new AssertionError(ex); }
     reassemble(level,player,train,SurfaceTrain.station(site),true);
     System.out.println("PROBE PASS " + site.kind() + " Ore Express, empty wagons, paired signals");
+  }
+
+  static void extension(ServerLevel l,MineWorks.Site s) {
+    int f=s.freightSide(),h=s.top();
+    var dest=s.at(-48*f,h+1,11);
+    var rail=s.at(-48*f,h,15);
+    var state=l.getBlockState(s.at(0,h,15));
+    for(int i=-20;i>=-53;i--) {
+      var at=s.at(i*f,h,15);
+      var cp=new net.minecraft.world.level.ChunkPos(at);
+      l.setChunkForced(cp.x,cp.z,true);
+      l.setBlock(at.below(),Blocks.STONE.defaultBlockState(),2);
+      l.setBlock(at,state,3);
+    }
+    l.setBlock(dest.below(),Blocks.STONE.defaultBlockState(),2);
+    l.setBlock(dest,MineEquipment.part("track_station"),3);
+    var receiver=(com.simibubi.create.content.trains.station.StationBlockEntity)l.getBlockEntity(dest);
+    var data=new net.minecraft.nbt.CompoundTag();
+    data.put("TargetTrack",net.minecraft.nbt.NbtUtils.writeBlockPos(rail.subtract(dest)));
+    var axis=((com.simibubi.create.content.trains.track.ITrackBlock)state.getBlock()).getTrackAxes(l,rail,state).getFirst();
+    data.putBoolean("TargetDirection",axis.dot(Vec3.atLowerCornerOf(s.rotation().rotate(f>0?Direction.EAST:Direction.WEST).getNormal()))>0);
+    data.putBoolean("Ortho",true);
+    receiver.edgePoint.read(data,l.registryAccess(),false);
+    receiver.notifyUpdate();
+    for(int i=-53;i<-19;i++) state.tick(l,s.at(i*f,h,15),l.random);
+    for(int i=0;i<120;i++) {
+      l.getChunkSource().tick(()->true,false);l.tick(()->true);
+      com.simibubi.create.Create.RAILWAYS.tick(l);receiver.tick();
+    }
+    require(receiver.getStation()!=null,"connected test station");
+    receiver.updateName("West Refinery");
+  }
+  static void schedule(ServerLevel l,MineWorks.Site s,ServerPlayer player) throws Exception {
+    int f=s.freightSide(),h=s.top();
+    var desk=s.at(6,h+1,0);
+    l.setBlock(desk,CrawlerDock.CONTROL.get().defaultBlockState(),3);
+    var saved=player.position();
+    player.moveTo(desk.getCenter().add(0,0,2));
+    var train=com.simibubi.create.Create.RAILWAYS.trains.get(SurfaceTrain.id(l,s));
+    var receiver=(com.simibubi.create.content.trains.station.StationBlockEntity)l.getBlockEntity(s.at(-48*f,h+1,11));
+    var destId=receiver.getStation().getId();
+    var cargo=train.carriages.get(1).storage.getMountedItems();
+    require(cargo.insertItem(0,new ItemStack(Items.RAW_IRON,37),false).isEmpty(),"partial load");
+    // These tests tick the level directly, bypassing MinecraftServer.tickChildren.
+    for(int i=0;i<7;i++) {
+      l.tick(()->true);
+      net.neoforged.neoforge.event.EventHooks.fireLevelTickPost(l,()->true);
+    }
+    var preview=ops(player,desk,StationPackets.Command.READ,destId);
+    int rear=s.kind()==MineWorks.Kind.COPPER?15:14;
+    var sign=l.getBlockEntity(s.at(1,s.bottom()+2,rear));
+    require(sign instanceof net.minecraft.world.level.block.entity.SignBlockEntity name &&
+        name.getFrontText().getMessage(0,false).getString().equals(s.kind().name),"station sign "+sign);
+    require(preview.getInt("Car1Items")==37 && preview.getInt("Car2Items")==0 && preview.getInt("Car3Slots")>0,"wagon counts");
+    require(preview.getLongArray("Rails").length>0,"underground rail scope");
+    var bad=ops(player,desk,StationPackets.Command.START,UUID.randomUUID());
+    require(!bad.getBoolean("Haul"),"forged stop");
+    var result=ops(player,desk,StationPackets.Command.START,destId);
+    require(result.getBoolean("Haul") && result.getInt("Minimum")==64 && result.getString("Route").equals("West Refinery"),
+        "schedule "+result.getString("Message")+" stops="+result.getInt("Stops"));
+    var schedule=train.runtime.getSchedule();
+    require(schedule.cyclic && schedule.entries.size()==2 && schedule.entries.getFirst().conditions.getFirst().getFirst().getData()
+        .getString("Threshold").equals("63"),"64 item minimum");
+    ops(player,desk,StationPackets.Command.START,destId);
+    require(train.runtime.getSchedule()==schedule,"duplicate schedule");
+    ops(player,desk,StationPackets.Command.STOP,destId);
+    require(train.runtime.getSchedule()==null,"stop");
+    cargo.extractItem(0,64,false);
+    // These tests tick the level directly, bypassing MinecraftServer.tickChildren.
+    for(int i=0;i<7;i++) {
+      l.tick(()->true);
+      net.neoforged.neoforge.event.EventHooks.fireLevelTickPost(l,()->true);
+    }
+    var report=ops(player,desk,StationPackets.Command.READ,destId);
+    require(report.getCompound("Totals").getLong("Express")==37,"dock unload count "+report.getCompound("Totals"));
+    l.removeBlock(desk,false);player.moveTo(saved);
+    System.out.println("PROBE PASS station sign, connected Ore Express, 3 wagons, measured unload, underground scope, invalid stop, 64-item cyclic schedule, duplicate prevention and stop");
   }
 
   static void trains(ServerLevel level, MineWorks.Site site, ServerPlayer player) throws Exception {
@@ -194,6 +272,7 @@ final class MineProbe {
           && level.isPositionEntityTicking(site.at(0, top, 15))) break;
       Thread.sleep(10);
     }
+    extension(level,site);
     express(level, site, player, machines(level, site));
     if (MineTrack.get().narrow()) {
       int z = site.kind() == MineWorks.Kind.COPPER ? 8 : 10;
@@ -234,6 +313,56 @@ final class MineProbe {
 
       System.out.println("PROBE PASS " + site.kind() + " Pit Pony and two wagons");
     }
+  }
+  static net.minecraft.nbt.CompoundTag ops(ServerPlayer p,BlockPos desk,StationPackets.Command cmd,UUID id) throws Exception {
+    for(String name:List.of("nextRead","nextAction")) {
+      var f=StationPackets.class.getDeclaredField(name);f.setAccessible(true);
+      ((Map<?,?>)f.get(null)).remove(p);
+    }
+    var action=StationPackets.class.getDeclaredMethod("handle",ServerPlayer.class,StationPackets.Request.class);
+    action.setAccessible(true);
+    var q=new StationPackets.Request(desk,id,StationPackets.Action.MINE,FleetDispatch.Op.HOLD,cmd.ordinal(),64,0);
+    return ((StationPackets.Report)action.invoke(null,p,q)).service().getCompound("Ops");
+  }
+  @SuppressWarnings("unchecked")
+  static void exerciseFreight(ServerLevel l,MineWorks.Site s,ServerPlayer p,GantryContraptionEntity g,ElevatorContraption car) throws Exception {
+    var index=net.minecraft.server.players.PlayerList.class.getDeclaredField("playersByUUID");
+    index.setAccessible(true);
+    var list=(Map<UUID,ServerPlayer>)index.get(l.getServer().getPlayerList());
+    list.put(p.getUUID(),p);
+    var at=s.at(6,s.top()+1,0);
+    var before=p.position();
+    l.setBlock(at,CrawlerDock.CONTROL.get().defaultBlockState(),3);
+    p.moveTo(at.getCenter().add(0,0,2));
+    var id=StationPackets.NONE;
+    var info=ops(p,at,StationPackets.Command.READ,id);
+    require(info.getBoolean("Edit") && info.getInt("FreightCarSlots")>0,"live lift "+info.getString("Site")+" "+info.getString("FreightCar"));
+    require(ops(p,at,StationPackets.Command.LIMIT,id).getInt("Limit")==100,"threshold");
+    require(ops(p,at,StationPackets.Command.AUTO,id).getBoolean("Auto"),"arm");
+    var be=l.getBlockEntity(at);
+    be.loadWithComponents(be.saveWithoutMetadata(l.registryAccess()),l.registryAccess());
+    require(ops(p,at,StationPackets.Command.READ,id).getBoolean("Auto"),"controller reload");
+    l.setBlock(at.above(),Blocks.REDSTONE_BLOCK.defaultBlockState(),3);
+    for(int t=0;t<90;t++) {l.tick(()->true);machine(l,at).run();}
+    require(car.getCurrentTargetY(l)==s.top()-1,"redstone hold");
+    l.setBlock(at.above(),Blocks.AIR.defaultBlockState(),3);
+    for(int t=0;t<90;t++) {l.tick(()->true);machine(l,at).run();}
+    require(car.getCurrentTargetY(l)==s.bottom()-1,"empty return "+ops(p,at,StationPackets.Command.READ,id).getString("Mode"));
+    for(int t=0;t<4000 && g.getY()!=s.bottom()+3;t++){g.tickCount++;g.tick();}
+    var items=car.getStorage().getAllItems();
+    items.insertItem(0,new ItemStack(Items.RAW_IRON,64),false);
+    for(int t=0;t<90;t++) {l.tick(()->true);machine(l,at).run();}
+    require(car.getCurrentTargetY(l)==s.bottom()-1,"partial trip");
+    for(int i=1;i<items.getSlots();i++) items.insertItem(i,new ItemStack(Items.RAW_IRON,64),false);
+    for(int t=0;t<90;t++) {l.tick(()->true);machine(l,at).run();}
+    require(car.getCurrentTargetY(l)==s.top()-1,"full trip");
+    for(int t=0;t<4000 && g.getY()!=s.top()+3;t++){g.tickCount++;g.tick();}
+    for(int t=0;t<90;t++) {l.tick(()->true);machine(l,at).run();}
+    require(car.getCurrentTargetY(l)==s.top()-1,"await unload");
+    for(int i=0;i<items.getSlots();i++) items.extractItem(i,64,false);
+    require(!ops(p,at,StationPackets.Command.UP,id).getBoolean("Auto"),"manual override");
+    l.removeBlock(at,false);p.moveTo(before);list.remove(p.getUUID());
+    System.out.println("PROBE PASS freight reload, redstone hold, empty return, partial hold, full ascent, await unload, manual override");
   }
   static void run(ServerLevel l) throws Exception {
     var done = EnumSet.noneOf(MineWorks.Kind.class);
@@ -304,11 +433,16 @@ final class MineProbe {
             require(entities.size()==1,"assembly "+entities.size());
             var g=entities.getFirst();
             var car=(ElevatorContraption)g.getContraption();
+            require(car.getBlocks().size() == (x == 0 ? 64 : 67), "car block count");
+            require(car.getBlocks().values().stream().anyMatch(b -> b.state().is(Blocks.LANTERN)), "car light");
+            require(car.getBlocks().values().stream().filter(b -> b.state().is(
+                MineEquipment.part("item_vault").getBlock())).count() == (x == 0 ? 0 : 3), "vault count");
             require(car.namesList.size() == 2 && car.namesList.toString().contains("Surface")
                 && car.namesList.toString().contains("Mines"), "initial Create floor list " + car.namesList);
             for(int t=0;t<5;t++) l.tick(()->true);
             var col=ElevatorColumn.get(l,car.getGlobalColumn());
             require(col.getContacts().size()==2,"floor count");
+            if(x!=0) exerciseFreight(l,s,p,g,car);
             var wet = s.at(x,top-8,0);
             if (x != 0) l.setBlock(wet, Blocks.WATER.defaultBlockState(), 2);
             for(int goal:new int[]{s.bottom(),top}){

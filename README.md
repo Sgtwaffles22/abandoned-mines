@@ -1,6 +1,6 @@
 ![Create: Abandoned Mines](docs/banner.png)
 
-# Create: Abandoned Mines 1.4.0-beta.12.6
+# Create: Abandoned Mines 29.3.beta
 
 Explore abandoned mines in the standard Overworld or in a deep terrain preset. Ride down to underground rail galleries and extend them from the Mine Survey Bench.
 
@@ -8,13 +8,239 @@ Explore abandoned mines in the standard Overworld or in a deep terrain preset. R
 
 [Releases](https://github.com/Sgtwaffles22/create-abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/create-abandoned-mines/issues)
 
+## 29.3.beta • Create power animations
+
+The XL8 Power Dock and Geological Survey Station show rotating Create shafts. The dock gear follows the shaft, the reel follows the cable and the gantry lamps show when the dock has rotation. The survey station has a rotating copper coil and a live scan indicator. Existing blocks update in place.
+
+## Beta 29.2 • Four-leg XL8 gantry
+
+Two braced front legs flank the cutter. The bay still measures 5 × 11 with six blocks of headroom. The front beam and four leg guards now use a flat hazard texture. Resource packs can replace `assets/terra_mines/xl8/gantry.png` without rebuilding the mod.
+
+## Beta 29.1 • XL8 gantry and cargo inlet
+
+The gantry has braced rear masts, a split repair trolley, work lights and a five-segment battery gauge above the open end. The XL8 Unloading Dock now shows its own striped intake and downward arrows in the world and in inventory. An older renderer was displaying Create’s Railway Casing in its place. Existing docks update in place.
+
+## Beta 29 • XL8 service gantry
+
+The **Power Dock** now deploys a gantry over the parked XL8. Leave six blocks of headroom across the 5 × 11 bay. Shaft rotation recharges a fitted battery and runs the overhead repair trolley when wear is enabled.
+
+Add an **XL8 Unloading Dock** at the cyan outline and place a chest below it. The rear connector extends, transfers cargo and retracts automatically. [Set up the bay and cargo receiver](docs/XL8.md#service-gantry).
+
+In Creative the crawler lays a deepslate brick deck over gaps and exposed water or lava. In Survival a hazard stop triggers three warning blasts audible up to 192 blocks away.
+
+## Beta 28 • XL8 and station access
+
+[Make your first cut](docs/XL8.md#first-cut). Use **Mine** to preview a straight tunnel and **Start** to cut it. The XL8 comes home automatically. Stand by the dock and choose **Collect**. Press **M** for battery power, custom jobs, attachments and routes.
+
+The surface control room now has a two-block-wide stairway facing the station platform. Both lift types get yellow and black floor markings at the surface and mine. **Check that the car is present before crossing the stripes.** The opening stays clear when the car leaves. Call the lift with its landing button.
+
+New construction uses the Steam ’n’ Rails diagonal stripes when installed and the mod’s own Yellow Hazard Stripes otherwise. Existing buildings and installed barriers stay in place. You can still craft and place moving barriers.
+
+## Beta 27.1 • Two control rooms
+
+After **Trains**, use the surface Restoration Bench to build **Surface ops** above the yard and **Mine control** between the underground lift bays. The [control rooms](docs/OPERATIONS.md#restoring-the-control-rooms) share production totals. The two machine rooms stay clear for your own equipment.
+
+## Beta 27 • Mine operations and logistics
+
+Open **Mining Control Station → Mine** to view the rail map, monitor both lifts, set up automatic freight trips, schedule the Ore Express and inspect district production. Freight automation starts off. Players supply their own Create transfers and storage. See the [operator guide](docs/OPERATIONS.md) for wiring, operating limits and the control-room instruments.
+
+## Beta 26 • XL8 industrial control room
+
+Open **Room** on a Mining Control Station for an eight-unit dashboard. Choose **Save schematic** to export an 11 × 9 control room for Create's Schematic Table. You can also build the [live wall and stop button](docs/XL8.md#industrial-control-room) yourself.
+
+**Hold batch** lets trips finish. **STOP fleet** pauses the station's accessible, loaded members and holds their queues. Resolve problems before resuming individual trips. Existing facilities and player builds stay in place.
+
+## Beta 25 • XL8 surveys and dispatch
+
+Drive the Geological Survey Station with Create rotation and use a linked remote to scan 25 layers. Open **Routes → Map → Survey** to inspect the result. Six new presets cover spiral descents, branching tunnels, stairs, terraced pits, vein following and twin railway corridors.
+
+Save a plan under **Jobs**, then use **Mining Control Station → Dispatch** to run a batch with up to eight participating XL8s. Plans start at the receiving dock. Confirm its location and orientation before dispatching.
+
+[Survey instructions](docs/XL8.md#geological-survey-station) · [Dispatch guide](docs/XL8.md#fleet-dispatch) · [New patterns](docs/XL8.md#advanced-patterns)
+
+## Beta 24 • XL8 excavation planner
+
+Open **M → Routes → Map** to draw a tunnel, size a cut, inspect terrain or protect a building. Under **Jobs**, save up to eight reusable plans and queue up to eight excavations per dock. The dock checks each route before dispatch and waits for unloading and service between trips.
+
+[Planner controls and safety limits](docs/XL8.md#map-and-protection)
+
+## Beta 23.3 • Shared Terra Core functions
+
+The mine planner now shares its coordinate hash with Terra Profunda and uses the same loaded-chunk lookup as Bellwake. The required mod list stays the same.
+
+## Beta 23.2 • Terra Core v1
+
+Abandoned Mines reads the integrated Nether roof, ocean overlap and preview status through Terra Core v1 when Terra Profunda 7.1.0 is present. The mine clearance and coastal survey rules stay the same. Terra Profunda and Create remain optional at runtime.
+
+## Beta 23.1 • Terra commands and IDs
+
+Run `/terra locate mine` to find a nearby site. Add `pine_hollow`, `copper_crown` or `drowned_works` to choose a design. Click the green coordinates to fill chat with `/tp @s X Y Z` for the surface entrance. Press Enter to teleport. Use `/terra widen_spur` to repair older spur frames. Both commands require operator level 2.
+
+Update command blocks and scripts to use `/terra`. Use `terra_mines` for resource packs, recipes, tags and registry IDs. The mod maps earlier block and item IDs when reading saves. Keep a backup before upgrading, and update the server and all clients together.
+
+## Beta 23 • Industrial XL8
+
+Watch the cutter coast down, the suspension cylinders follow each tread and the hydraulic hoses flex with the head. The dock now has a service gantry and spare parts bins. Give your crawler a company name with a renamed name tag, dye its body panels and change its stripes in **Mining Control Station → Care**.
+
+[Maintenance](docs/XL8.md#maintenance-and-paint) is optional. Set `xl8WearRate = 1` in `config/terra_mines-server.toml` to enable it. The default of zero preserves existing gameplay. All 22 items have crafting-table recipes, Create Mechanical Crafter layouts and Ponder coverage with Create installed.
+
+## Beta 22 • Mining Control Station and ore cutters
+
+Use the [Mining Control Station](docs/XL8.md#mining-control-station) to check a crawler’s status, view ore around it, switch cameras and stop or recall the machine. Link a dock under **Wiring** to control it with redstone. A Create Display Link reads five live statistics from the dock or its linked station.
+
+Fit the [Vein Miner, Fortune Cutter and Industrial Crusher](docs/XL8.md#attachments) together for raw ore processing. For intact blocks, swap Fortune and the Crusher for the Silk Touch Cutter. All 22 items support crafting-table and [Mechanical Crafter recipes](docs/MECHANICAL-CRAFTING.md). Hover over the station or a kit and hold **W** for Ponder.
+
+## Beta 21.3 • Mechanical Crafter recipes
+
+The original 13 items in the Abandoned Mines tab gained dedicated [3×3 Mechanical Crafter recipes](docs/MECHANICAL-CRAFTING.md), including the first five XL8 attachment kits. The Mine Survey Bench takes a copper sheet in this setup. Each barrier batch makes five. Crafting-table recipes and mine restoration requirements are unchanged.
+
+## Beta 21.2 • XL8 route map
+
+The route planner now keeps the terrain, grid, path and markers inside the full map panel at every GUI scale. The preview and click targets stay aligned when resizing the window.
+
+## Beta 21.1 • Ponder and XL8 hardware
+
+With Create installed, hover over any item in the Abandoned Mines tab and hold **W** (the default Ponder key). The tutorials cover powering and driving the XL8, unloading cargo, fitting upgrades, cable relays, excavation patterns, tunnel construction, mine restoration, rail planning, elevators and barriers. Use the arrows to switch chapters. The **Abandoned Mines** category also appears in the Ponder index.
+
+The Power Dock has a recessed shaft socket with clearance for the external gear. Cable guides, relay stations, fitted upgrades and XL8 inventory models share striped bases, metalwork and copper details. Existing docks use the new models automatically.
+
+**Empty a crawler by hand** with **M → Recall**. Once parked, sneak and right-click the Power Dock with an empty main hand. Leave room in your inventory. For automatic unloading, place a Create Item Vault directly below the dock and select **M → Build → Vault**.
+
+## Beta 21 • Mining patterns, operations and cable hardware
+
+Use **M → Routes → Patterns** for parallel strips, rooms with rock pillars or a stepped quarry. Check the footprint before dispatch. **Ore → Follow** lets the side drill chase connected deposits. Watch the XL8 set hangers, rollers and relay stations as it advances and retrieve them on return.
+
+**Mine Survey Bench → Fleet** shows loaded crawlers you can operate, their progress, cargo and production. Pause, resume or recall a machine from the bench. See the [XL8 guide](docs/XL8.md#mining-patterns) for setup and limits. Use Beta 21 on both the server and clients.
+
+## Beta 20 • XL8 ore targeting and freight pickup
+
+Open **M → Routes → Ore** to preview deposits, select a preferred mineral and allow short side cuts. The XL8 can drill up to six blocks into a dry wall, close the opening with the selected lining and continue along the route. Side drilling starts off. Hover over ore on the **Scan** map to identify it.
+
+**M → Build → Sort** separates tunnel supplies, rubble and valuables into three Create vaults. Feed a narrow-gauge loading station with your own Create equipment. Sneak and use a paired remote on the station, then choose a threshold, unloader and Pit Pony in **Survey Bench → Mining**.
+
+See the [XL8 guide](docs/XL8.md#targeting-ore) for setup and limits.
+
+## Beta 19 • XL8 routes and tunnel finishes
+
+Hold the paired remote and select **XL8** at the Mine Survey Bench, or open the remote and choose **M → Routes**. Plot up to eight legs with bends and grades, choose a lining and check the materials before dispatch. The XL8 deploys cable guides on the way out, follows the cleared route to unload and installs track on the final return. Reusable cable relay stations add 32 blocks of reach each, up to a 128-block route in loaded terrain.
+
+See the [route guide](docs/XL8.md#planning-a-route) for the map, stock list, water sealing and bridge construction.
+
+## Beta 18 • XL8 tunnel construction
+
+Fit a Track Layer and Support Arms to a parked XL8, then open **M → Scan → Build** on the remote. The crawler lays single or twin Create track and builds illuminated girder frames as it backs out after the last cut. Choose the frame spacing, check the bill of materials and feed supplies directly into the dock or from a chest above it.
+
+Three more attachments expand cargo space, speed up cutting and extend the cable to 64 blocks. The dock can unload into a Create vault or separate rubble into a second vault. See the [operator guide](docs/XL8.md#building-a-tunnel) for recipes, vault placement and an eight-block test run.
+
+## Beta 17 • XL8 area excavation
+
+With the crawler parked, open the remote and choose **M → Scan**. Hover over the map to inspect the terrain, then click to trim the excavation in eight-block sections. Set the width, height and grade. The XL8 cuts a pilot tunnel and makes extra passes for wider or taller tunnels. A full vault sends it home to unload before it resumes.
+
+**Prep** levels the bed and spends collected cobblestone to fill dry gaps up to two blocks deep. Check the footprint before starting. The cutter can destroy buildings, rails and storage. See the [XL8 operator guide](docs/XL8.md#surveying-and-excavating-an-area) for the map legend, supply instructions and a first run.
+
+## Beta 16.1 • XL8 model fix
+
+The cutter rings, tread shoes, hydraulic carriage and dock have more clearance between overlapping surfaces. This update only changes the models and keeps existing crawlers, controls and saved routes intact.
+
+## Beta 16 • XL8 hydraulics and unloading
+
+Open **M** while stopped to cut one slice at low, middle or high reach. Retract to drive. The treads follow uneven ground independently and push through snow on the way out and back. If a snowy return was paused on an older build, open the remote and press **Resume**. Use **Winch** for slow recovery without rotational power.
+
+Add a Create Portable Storage Interface behind the reel to pull cargo from the returning XL8. The [operator guide](docs/XL8.md) shows how to align the port and connect a chute. Existing dock outputs still work.
+
+## Beta 15 • XL8 excavation
+
+Open the remote and press **M** at the dock. Choose 8, 16, 32 or 48 blocks, Single or Twin width, and the exit height. Check the projected tunnel before starting. **Cycle** returns a loaded crawler to the dock, waits for your Create machinery to empty it and travels back to the cut with the drill off. **Recall** cancels the cycle. The drum pays out and rewinds cable as the guide slides across the reel.
+
+The XL8 flattens crops and brush as it travels. Keep it away from your farms. For a crawler paused by “Return path elevation changed”, clear the route and press **Resume**. Recall now follows the ground under the recorded route and checks that the final berth is level.
+
+## Beta 14.5 • Industrial controls
+
+The restoration bench, survey bench, mine lift menu and XL8 dashboard share riveted steel panels, amber controls and black-and-yellow hazard stripes. Original pixel art marks each restoration stage. Material gauges show deposits and turn green when full. Hover over a shortened material name to read it in full. If construction stalls, check the red status and the obstruction details above the retry button.
+
+The railway planner uses a blue survey grid with gold rails and a mint route preview. The XL8 shows cable use and cargo capacity on segmented gauges. Existing shortcuts, restoration costs and world data are unchanged.
+
+The GUI texture ships in the mod. To regenerate it after editing the artwork, run `java -Djava.awt.headless=true tools/PanelArt.java` from the repository root.
+
+## Beta 14.4 • Surface lift entrances (legacy layout)
+
+Pine Hollow, Copper Crown and the flooded variant now use the same surface landing layout in their own building materials. The passenger landing has an industrial iron floor. In this older layout, restoring the passenger lift installs five barriers at the front and six on each side. Restoring freight installs paired floor and ceiling rows. Underground entrances retain their five floor panels.
+
+**Right-click any raised panel to call the lift.** The panels use the stone button next to that landing’s Create Elevator Contact. They stay up until the car docks. Saved barriers in this layout reconnect on load. Existing buildings are left in place.
+
+To copy the passenger layout, face the lift from the front and count from the middle of the car. The fixed contact is three blocks toward you and faces the car. Center the front row five blocks toward you. Set each side row five blocks left or right of center, running from one block toward you to four blocks behind center. Place each row parallel to its doorway. Both facing directions work.
+
+## Beta 14.3 • Lift restoration
+
+Retry a stalled lift at the same restoration bench. Completed work and deposits carry over. Underground shaft and ladder excavation can clear ordinary sculk sensors, catalysts and naturally summoning shriekers. This includes player-placed ordinary sensors and catalysts. Calibrated sensors, containers, machinery and other block entities remain protected. The bench distinguishes players in the bay from blocked shaft coordinates and identifies the blocking material in chat for viewers.
+
+The Elevator Barrier uses the revised panel texture orientation in every mounting position and animation stage.
+
+## Beta 14.2 • Elevator Barrier
+
+Player-built and legacy five-block rows remain supported at both stops. The center panel of each block slides up when the car leaves. The row retracts when the car docks. **Right-click a raised panel** to call the car using the landing's stone button.
+
+To build the original row, stand outside facing the shaft. Replace the five floor blocks immediately behind the Elevator Contact with barriers. Center the row on the contact, keep all five facing the shaft and leave the space above clear. For panel calls, put a stone button on the floor one block to the right of the contact as seen from outside.
+
+Click the top of a support for a rising barrier, its underside for a descending one, or a vertical face for a sideways slide. A ceiling row facing the shaft can share the floor row's contact if the bases line up vertically, two to six blocks apart. Leave a clear block for each panel to move into. Unlinked barriers extend by default and retract while receiving redstone power.
+
+Craft five barriers per batch. On the top row place yellow dye, black dye and yellow dye. In the middle place an andesite casing, a piston and an andesite casing. Put redstone dust in the bottom center. Steam ’n’ Rails supplies the striped finish when installed.
+
+### Previewing Blockbench edits
+
+Run `python3 tools/export_barrier.py --preview --watch` for the local House of Doodles setup. Use `python3 tools/export_barrier.py path/to/barrierblock.bbmodel --preview path/to/resourcepacks --watch` to override both paths. Enable Elevator-Barrier-Preview once and press **F3 + T** after each save. The preview pack uses the project's embedded PNGs. Disable it to see the bundled model again.
+
+Use unrotated Java block cubes and keep one moving cube named `barrier` spanning [0, 0, 7] to [16, 16, 9]. Changing its bounds requires matching collision changes in Java. To include new geometry in a release, use `python3 tools/export_barrier.py path/to/barrierblock.bbmodel --mod` before building. The release references the installed mods' textures.
+
+## Beta 14.1 • Compact XL8 dashboard and elevator markings
+
+The XL8 remote now has a yellow and black control bar with the cutter, drive speed, camera, lights and brake. Press **M** or click **Menu** for automatic runs, recall, power and cargo details. The camera controls and server protocol stay the same.
+
+In Beta 14.1 with Steam ’n’ Rails installed, yellow and black hazard stripes surrounded the freight shaft and the underground landings. The surface passenger landing uses industrial iron from Beta 14.4 onward. Existing restored lifts are unchanged.
+
+## Beta 14 • XL8 operator dashboard
+
+Use **G** to select Crawl, Work or Fast, **C** to cycle between front, drill and rear views, and **L** to switch the headlights. The dashboard shows RPM, stress, cargo, speed and distance from the dock. The XL8 can climb a supported one-block step with the cutter off. Dead bushes can stay in the berth.
+
+**Moving tracks and the spinning cutter can kill players and mobs.** Stand clear of both tread paths, including during recall and pivots. See the [operator guide](docs/XL8.md) for controls, lights and automatic runs. Use Beta 14.1 on the server and all clients for the new remote protocol.
+
+## Beta 13.7 • XL8 backup beeper
+
+A single beep repeats from the rear of the XL8 when it backs up, including during automatic returns. Forward travel and pivots in place are quiet apart from the usual machine sounds.
+
+## Beta 13.6 • XL8 steel treads
+
+Steel plates clank faster as the crawler picks up speed. A second scraping sound fades in during turns and pivots. The treads go quiet while the drill works against a block.
+
+## Beta 13.5 • XL8 sound
+
+The XL8 and Power Dock now have 12 positional sound effects with English subtitles. Listen for the change from free spin to cutting when the drill meets a block. Use the Blocks volume slider to adjust them. All sounds ship inside the mod.
+
+## Beta 13.4 • XL8 drilling
+
+The XL8 now cuts all breakable materials, including player builds, machines, track and containers. Check the route before activating the cutter, Step 1 or Auto 8. Block drops go into the vault. Loose inventory items can spill in the tunnel. The [XL8 guide](docs/XL8.md) covers storage, protected blocks and travel.
+
+## Beta 13.3 • XL8 placement on grass
+
+The crawler can deploy and drive through short grass, tall grass and ferns. The cutter leaves these plants intact. Obstruction messages at the dock now identify the block and its coordinates. Solid ground is still required under the treads.
+
+## Beta 13.2 • Surface mines in Terra Profunda
+
+The survey now uses the dimension’s build ceiling and checks for mountain lakes. Dry sites with shallow stations and sites above Y 281 can generate in Ascension worlds. Entrance and yard clearance follows the terrain height. Explore fresh chunks with structures enabled. Previously generated chunks stay unchanged.
+
+## Beta 13.1 • XL8 mining crawler
+
+Place a Create-powered dock on a level floor and link a remote. Use WASD to steer, F to arm the single rotary cutter and C for the rear camera. Recall retraces turns back to the dock. Rails are optional, and the bench still previews straight railway cuts.
+
+[Setup, crafting, camera controls and limits](docs/XL8.md)
+
 ## Compatibility
 
 **Terra Profunda is optional as of Beta 11.7.** Start a normal Overworld with structures enabled and explore new chunks. Create adds Girder Drives and standard-gauge tracks. Install Steam ’n’ Rails alongside Create for narrow-gauge trains. With neither installed, mines use the original lifts and vanilla rails.
 
-If your save uses a [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda) world preset, keep its terrain mod installed. This update preserves deep-world generation and the `descent_mines` ID. It does not convert a save to vanilla terrain.
+If your save uses a [Terra Profunda](https://github.com/Sgtwaffles22/terra-profunda) world preset, keep its terrain mod installed. Deep-world saves retain their original terrain settings.
 
-Close Minecraft, stop the server and back up your world. On the server and every client, replace the previous mod JAR (including older `abandoned-mines-` or `descent-mines-` files) with `create-abandoned-mines-1.21.1-1.4.0-beta.12.6.jar`. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
+Close Minecraft, stop the server and back up your world. On the server and every client, replace the previous mod JAR with `create-abandoned-mines-1.21.1-29.3.beta.jar`. The [rail guard](docs/RAIL-GUARD.md) runs on dedicated servers with Create 6.0.10. Remove any standalone Doodles Mine Guard JAR.
 
 ## Girder Drive controls
 
@@ -26,7 +252,9 @@ The new drive model uses solid guide shoes that retract at wider girder joints. 
 
 A new mine starts with a surface building, two sealed lift bays and an empty yard. Look for the **RESTORATION** sign at the front entrance and right-click the bench beside it. The side rooms have clear floors of 7×10 blocks beside the freight tower and 11×10 blocks in the opposite wing. Both have seven clear blocks of height under the beams. Lanterns light the yard.
 
-New Create entrances have a metal girder frame under the copper canopy. Once the last upgrade finishes, the surface Restoration Bench and its original sign disappear. Previously completed sites clear them when the chunk ticks again. The underground Mine Survey Bench stays in place.
+New buildings share a solid copper ridge over each wing, a stepped gable window, a deepslate freight tower base and nine hanging lanterns. Pine Hollow pairs ochrum brick with spruce windows and weathered copper. Copper Crown uses crimsite brick and exposed copper. The Drowned Works mirrors the layout in tuff brick and oxidized copper. The latter two have industrial iron windows.
+
+New Create entrances have a metal girder frame under the copper canopy. Once the last upgrade finishes, the surface Restoration Bench and its original sign disappear. The underground Mine Survey Bench stays in place.
 
 **Deposit materials** takes up to 64 of each outstanding item from your main inventory. Any planks count. Everyone at this site shares the same ledger. Close the screen to gather more and return when ready. Each stage has a separate **Build** button. In Creative use **Build free** to test one stage at a time.
 
@@ -37,20 +265,22 @@ New Create entrances have a metal girder frame under the copper canopy. Once the
 | Mine station | 96 | 192 | 48 andesite alloy |
 | Rail network | 128 | 128 | 128 underground tracks and 40 standard tracks |
 | Trains | 192 | 64 | 16 railway casings and 4 precision mechanisms |
+| Surface ops | 96 | 64 | 15 black concrete and 1 Mining Control Station |
+| Mine control | 64 | 64 | 15 black concrete and 1 Mining Control Station |
 
-The panel shows the installed track type. Without Steam ’n’ Rails the underground cost uses vanilla rails. Without Create the first three stages only require iron and planks, the railway uses 128 vanilla rails and there is no train stage.
+The panel shows the installed track type. Without Steam ’n’ Rails the underground cost uses vanilla rails. Without Create the first three stages only require iron and planks, the railway uses 128 vanilla rails and restoration ends at Rail network.
 
 Keep the lift bays, mine footprint and siding clear. Restoration excavates terrain along the generated routes. The shafts open first, and the mine entrances open at stage three. Stay nearby while construction runs. Unloaded work resumes when the bench ticks again. If the panel reports a blockage, clear the bay or siding and retry with the same deposit.
 
 The **Mine Station** stage opens one service ladder behind the shorter wing. Look for the hatch between two lanterns. The lined shaft runs down to a lit passage at the back of the lower hall, between the two lift bays. With Create, the open hall has a stepped arch along the platform. Four outer posts join the horizontal girder rings up each shaft to the underside of the surface floor. The four inner guides carry the lift.
 
-The **Mine Survey Bench** unlocks after the railway is built. Find it against the back wall beside the ladder passage. Existing benches at the older trackside position still recognize the original mine style. The final stage enables the surface Ore Express and, with narrow gauge installed, the Pit Pony below. Visit each station to let its train assemble.
+The **Mine Survey Bench** unlocks after the railway is built. Find it against the back wall beside the ladder passage. Existing benches at the older trackside position still recognize the original mine style. The **Trains** stage enables the surface Ore Express and, with narrow gauge installed, the Pit Pony below. Visit each station to let its train assemble.
 
-These stages apply to newly generated mines. Existing facilities, mill machinery, floor contacts and rail networks keep their layouts.
+At a completed Beta 27 site with Create, sneak and right-click the underground Mine Survey Bench with an empty hand to reopen the surface bench at **Surface ops**. This requires the original survey bench location, passenger lift contact and a clear surface bench spot. Existing facilities stay in place. Both upgrades check the building area and keep your deposits if you need to clear a block and retry.
 
 ### Girder Drive and Create elevators
 
-The starter car has a 5×5 industrial iron rim, an andesite casing inset, four slim girder posts and open sides. Each roof corner has a Girder Drive. Four vertical guides connect to a 9×9 outer girder frame. Iron surrounds cover the landing edges up to the service ladder hatch on both lifts. A flush, lit opening connects each lower landing to the mine. The freight car keeps its three vaults and side interface. Both lifts run between **Surface** and **Mines**. The car stays assembled between calls.
+The starter car has a 5×5 industrial iron rim, an andesite casing inset, four continuous girder posts, open sides and a suspended lantern. Each roof corner has a Girder Drive. Four vertical guides connect to a 9×9 outer girder frame. Iron surrounds cover the landing edges up to the service ladder hatch on both lifts. A flush, lit opening connects each lower landing to the mine. The freight car carries three item vaults. Both lifts run between **Surface** and **Mines**. The car stays assembled between calls.
 
 The expanded shafts and cleared rooms only appear in new mines. The freight tower sits two blocks closer to the main hall to keep its walls inside the yard. Existing structures and player builds stay in place.
 
@@ -70,7 +300,7 @@ Craft a Girder Drive with a Metal Girder above a Brass Casing, a small Cogwheel 
 
 ### Build your own ore handling
 
-New sites leave the platforms clear for your loading, processing and storage equipment. The freight lift carries its own vaults and Portable Storage Interface. At either stop, face a stationary interface toward the port at the front left of the car. Leave one air block between them. Supply the lower interface and extract from the upper one. Use the floor contacts to connect your own redstone calls.
+New sites leave the platforms clear for your loading, processing and storage equipment. New freight cars leave the choice of transfer point to you. To recreate the old dock, disassemble the parked car, replace the middle block of the front-left post with an outward-facing Portable Storage Interface and glue it to the car. Restart it with a Girder Drive. At either stop, face a stationary interface toward the car’s port. Leave one air block between them. Supply the lower interface and extract from the upper one. Use the floor contacts to connect your own redstone calls.
 
 At the surface home stop, line up three stationary interfaces with the wagon ports **14, 22 and 30 blocks** behind the station marker. Leave two blocks between opposing interfaces and feed them from your processing line. The trains and their onboard inventories work independently of the former mill.
 
@@ -102,7 +332,7 @@ Explore new terrain to see the changes. Existing sites, player connections and s
 Select a rail end at the **Mine Survey Bench**, then click **Plan** above the direction arrows. The short **Build shaft** controls are still available outside the planner.
 
 1. Click ahead to draw a route. Each gold point is a snapped waypoint. Click to one side to turn. The planner fits a level bend between straight runs and keeps both lanes together on twin track. Use up to 16 points and 256 blocks per order. To reverse direction, make two turns. Avoid folding a plan back over itself.
-2. Click **+** or **−** to change the last waypoint’s Y. Allow eight straight blocks per block of height change. The route shows rises in blue, descents in orange and level sections in green. The terrain map stays at the starting elevation.
+2. Click **+** or **−** to change the last waypoint’s Y. Allow eight straight blocks per block of height change. The route shows rises in blue, downhill sections in orange and level sections in green. The terrain map stays at the starting elevation.
 3. Drag to pan, scroll to zoom, or use **End** to focus the last point. **Fit** shows the whole route. Click the overview to return to editing. Right-click the map or press Backspace to remove the last point. **Clear** discards the drawing.
 4. Choose the original mine finish, timber, blackstone, deepslate or industrial copper. Cycle the lights between the original design, lanterns, soul lanterns, froglights and glowstone. Choose a support every 4, 6 or 8 blocks. Tight bends leave room for the train, and glass roofs keep their own lighting.
 5. **Preview** checks the full route and shows crossings, bridge and glass requirements. The sidebar totals iron, planks and rails. Creative shows the equivalent cost and spends nothing. **Build plan** checks the site again and builds the sections together. Panning alone never generates terrain. A preview can load chunks along the proposed route.
@@ -224,7 +454,7 @@ Main tunnels and connecting branches use deepslate bricks at Pine Hollow, polish
 
 ## Trying an elevator
 
-1. Use a normal Overworld or a deep Overworld preset with structures enabled. With cheats enabled, run `/descent locate mine`. Add `pine_hollow`, `copper_crown` or `drowned_works` for a specific design. The command surveys candidate locations. Generation conflicts can prevent a building from appearing.
+1. Use a normal Overworld or a deep Overworld preset with structures enabled. With cheats enabled, run `/terra locate mine`. Add `pine_hollow`, `copper_crown` or `drowned_works` for a specific design. The command surveys candidate locations. Generation conflicts can prevent a building from appearing.
 2. Restore the lifts at the surface bench. For new Create cars, follow [Girder Drive and Create elevators](#girder-drive-and-create-elevators).
 
 ### Older cages and vanilla fallback
@@ -319,7 +549,7 @@ The map can pan 192 blocks beyond the bounds of the bench and its saved ends in 
 
 ## Existing worlds
 
-Use an undiscovered site or a fresh test world to try restoration. Old shafts with intact landing markers retain their previous floors. At an old landing, right-click the lodestone to call the cage, then right-click the cage to repair or travel. If an old broken cage is stranded, call it from the surface. Existing chunks keep the old layout. Newly generated lines can end abruptly at old borders. The operator command `/descent widen_spur` targets old restrictive support frames near you.
+Use an undiscovered site or a fresh test world to try restoration. Old shafts with intact landing markers retain their previous floors. At an old landing, right-click the lodestone to call the cage, then right-click the cage to repair or travel. If an old broken cage is stranded, call it from the surface. Existing chunks keep the old layout. Newly generated lines can end abruptly at old borders. The operator command `/terra widen_spur` targets old restrictive support frames near you.
 
 ## Pit Pony controls
 
@@ -342,13 +572,15 @@ The workbench matches short trains to older six-block dock spacing and long trai
 Use Python 3.11 or newer and a JDK with Java 21 support. Supply the local NeoForge 21.1.269 server libraries directory, the mapped Minecraft 1.21.1 client JAR, the NeoForge 21.1.269 client patch JAR and the Create 6.0.10 mod JAR in that order.
 
 ```sh
-python3 build.py "$LIBRARIES" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API"
+python3 build.py "$LIBRARIES" "$MAPPED_CLIENT" "$NEOFORGE_CLIENT" "$CREATE_API" --terra-api "$TERRA_API"
 ```
 
-The build writes only `build/create-abandoned-mines-1.21.1-1.4.0-beta.12.6.jar`. Create is a compile dependency for the optional train and elevator integrations. The build keeps all dependency JARs and compile-only annotations out of the mod.
+Set `TERRA_API` to the full path to Terra Profunda 7.1.1 for compilation. The build writes only `build/create-abandoned-mines-1.21.1-29.3.beta.jar`. Create is a compile dependency for the optional train and elevator integrations. The build keeps all dependency JARs and compile-only annotations out of the mod.
 
 
-The standalone regression check in `tools/RouteTest.java` uses the built mod and mapped server libraries on the Java classpath. Compile it with `javac --release 21 -proc:none -cp "$CP" -d build/tests tools/RouteTest.java` and run `java -cp "build/tests:$CP" descentmines.RouteTest`. Put the patched server JAR first in `CP`. The test covers the route options, twin end geometry, spur costs, bookmarks, packet masks and saved elevations.
+The generated resources are checked in. Run `python3 tools/xl8_models.py` (requires Pillow) for the hardware models and `python3 tools/ponder_assets.py` for Ponder structures and English text after editing `MinePonder.java`. Keep each title and tutorial tip on its own line so that the English text follows the scene order.
+
+The standalone regression check in `tools/RouteTest.java` uses the built mod and mapped server libraries on the Java classpath. Compile it with `javac --release 21 -proc:none -cp "$CP" -d build/tests tools/RouteTest.java` and run `java -cp "build/tests:$CP" terramines.RouteTest`. Put the patched server JAR first in `CP`. The test covers the route options, twin end geometry, spur costs, bookmarks, packet masks and saved elevations.
 
 Run `tools/StandaloneProbe.java` with `tools/YardProbe.java` inside the test mod on a fresh seed-0 normal Overworld without Terra Profunda. Enable structures. This checks the locate command, shaft depths, stops, surface layouts and rail choices. Repeat on a fresh seed-0 Hadal world with YardProbe alone for deep terrain coverage. Use `tools/LiftProbe.java` with Create and Steam ’n’ Rails to exercise the generated contraptions, five passenger floors and a standalone glued platform with a loaded chest. The Beta 12 test powers the signed inputs, feeds 37 raw iron and 5 raw copper on separate trips, and checks the three Ore Express cargo inventories, the board count and both pairs of signals. It assumes the stock processing recipes. Run `tools/YardProbe.java` for yard geometry and the vanilla fallback. For a manual check on Terra Profunda 4.1.16, these are the central shaft positions on that seed.
 

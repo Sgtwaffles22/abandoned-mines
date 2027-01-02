@@ -1,7 +1,7 @@
 package testmod;
 
 import com.mojang.authlib.GameProfile;
-import descentmines.*;
+import terramines.*;
 import java.util.*;
 import net.minecraft.network.*;
 import net.minecraft.network.protocol.Packet;

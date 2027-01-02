@@ -1,8 +1,8 @@
-package descentmines;
+package terramines;
 
 import io.netty.buffer.Unpooled;
 import java.util.*;
-import descentmines.TrackPlanner.*;
+import terramines.TrackPlanner.*;
 import net.minecraft.core.*;
 import net.minecraft.network.FriendlyByteBuf;
 

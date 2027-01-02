@@ -1,0 +1,86 @@
+{
+  "xl8.motor_idle": {
+    "subtitle": "subtitles.terra_mines.xl8.motor_idle",
+    "sounds": [
+      "terra_mines:xl8/motor_idle"
+    ]
+  },
+  "xl8.treads": {
+    "subtitle": "subtitles.terra_mines.xl8.treads",
+    "sounds": [
+      "terra_mines:xl8/treads"
+    ]
+  },
+  "xl8.drill_spin": {
+    "subtitle": "subtitles.terra_mines.xl8.drill_spin",
+    "sounds": [
+      "terra_mines:xl8/drill_spin"
+    ]
+  },
+  "xl8.drill_cut": {
+    "subtitle": "subtitles.terra_mines.xl8.drill_cut",
+    "sounds": [
+      "terra_mines:xl8/drill_cut"
+    ]
+  },
+  "xl8.dock_lock": {
+    "subtitle": "subtitles.terra_mines.xl8.dock_lock",
+    "sounds": [
+      "terra_mines:xl8/dock_lock"
+    ]
+  },
+  "xl8.remote_link": {
+    "subtitle": "subtitles.terra_mines.xl8.remote_link",
+    "sounds": [
+      "terra_mines:xl8/remote_link"
+    ]
+  },
+  "xl8.motor_start": {
+    "subtitle": "subtitles.terra_mines.xl8.motor_start",
+    "sounds": [
+      "terra_mines:xl8/motor_start"
+    ]
+  },
+  "xl8.drill_start": {
+    "subtitle": "subtitles.terra_mines.xl8.drill_start",
+    "sounds": [
+      "terra_mines:xl8/drill_start"
+    ]
+  },
+  "xl8.drill_stop": {
+    "subtitle": "subtitles.terra_mines.xl8.drill_stop",
+    "sounds": [
+      "terra_mines:xl8/drill_stop"
+    ]
+  },
+  "xl8.warning": {
+    "subtitle": "subtitles.terra_mines.xl8.warning",
+    "sounds": [
+      "terra_mines:xl8/warning"
+    ]
+  },
+  "xl8.unload": {
+    "subtitle": "subtitles.terra_mines.xl8.unload",
+    "sounds": [
+      "terra_mines:xl8/unload"
+    ]
+  },
+  "xl8.shutdown": {
+    "subtitle": "subtitles.terra_mines.xl8.shutdown",
+    "sounds": [
+      "terra_mines:xl8/shutdown"
+    ]
+  },
+  "xl8.tread_scrub": {
+    "subtitle": "subtitles.terra_mines.xl8.tread_scrub",
+    "sounds": [
+      "terra_mines:xl8/tread_scrub"
+    ]
+  },
+  "xl8.backup": {
+    "subtitle": "subtitles.terra_mines.xl8.backup",
+    "sounds": [
+      "terra_mines:xl8/backup"
+    ]
+  }
+}

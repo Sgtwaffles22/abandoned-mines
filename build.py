@@ -21,6 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ['libraries', 'client', 'patched_client', 'create']:
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--terra-api', type=Path, default=os.environ.get('TERRA_API'), required=not os.environ.get('TERRA_API'), help='Compile-only Terra Profunda 7.1.0 JAR with Terra Core v1')
     args = parser.parse_args()
     libs = args.libraries.resolve()
     neo = libs / 'net/neoforged/neoforge' / VERSION
@@ -28,7 +29,7 @@ def main():
     cp = [server]
     cp.extend(sorted(p for p in libs.rglob('*.jar') if p != server
                      and not p.name.endswith('fatjar.jar') and p.name != 'server-1.21.1.jar'))
-    cp.extend([args.patched_client, args.client, args.create])
+    cp.extend([args.patched_client, args.client, args.create, args.terra_api])
     for item in cp:
         if not item.is_file():
             parser.error(f'Missing dependency {item}')
@@ -37,7 +38,9 @@ def main():
         work = Path(temp)
         for source, pattern, dest in [
             (neo / f'neoforge-{VERSION}-universal.jar', 'mixinextras-neoforge-', 'mixinextras.jar'),
-            (args.create, 'ponder-', 'ponder.jar')
+            (args.create, 'Registrate-', 'registrate.jar'),
+            (args.create, 'ponder-', 'ponder.jar'),
+            (args.create, 'flywheel-', 'flywheel.jar')
         ]:
             with zipfile.ZipFile(source) as archive:
                 nested = next(n for n in archive.namelist()

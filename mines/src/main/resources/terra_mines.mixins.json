@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "package": "terramines.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "terramines.mixin.MinesMixinPlugin",
+  "mixins": ["MinesMixin", "LithiumLiftMixin", "LiftBoarding", "LiftArrival", "LiftSneak", "GirderPinion", "PonyConductor", "PonySwitch", "StationDrill"],
+  "client": ["DriveStructure", "DriveAnimation", "GirderControls", "CrawlerCamera", "CrawlerEmission"],
+  "server": ["TrackTick", "TrackRead"],
+  "injectors": {"defaultRequire": 1}
+}

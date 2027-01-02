@@ -6,7 +6,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.*;
 import com.simibubi.create.content.trains.graph.*;
 import com.simibubi.create.content.trains.station.*;
-import descentmines.*;
+import terramines.*;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.server.level.*;
@@ -170,7 +170,7 @@ public class ExpressProbe {
     require(
         event.isCanceled()
             && p.getPersistentData()
-                .getUUID("descent_mines:ore_destination")
+                .getUUID("terra_mines:ore_destination")
                 .equals(unload.getId()),
         "destination via plate");
     p.setShiftKeyDown(true);

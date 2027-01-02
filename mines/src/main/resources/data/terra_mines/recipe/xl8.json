@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "DDD",
+    "DCD",
+    "GVG"
+  ],
+  "key": {
+    "D": {
+      "item": "create:mechanical_drill"
+    },
+    "C": {
+      "item": "terra_mines:crawler_drive"
+    },
+    "V": {
+      "item": "create:item_vault"
+    },
+    "G": {
+      "item": "create:metal_girder"
+    }
+  },
+  "result": {
+    "id": "terra_mines:xl8",
+    "count": 1
+  }
+}

@@ -2,7 +2,7 @@ package testmod;
 
 import static testmod.Probe.require;
 
-import descentmines.*;
+import terramines.*;
 import java.util.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -150,6 +150,32 @@ public final class YardProbe {
             + " items • brake, dispatch, reload, blocked vaults, delivery");
   }
 
+  static void border(ServerLevel level, MineWorks.Site site, int center, int floor, boolean sealed) {
+    var stripe = BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.ResourceLocation.parse(
+        "railways:yellow_hazard_stripes_diagonal_on_black"));
+    var facing = net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
+    for (int x=-4; x<=4; x++) for (int z=-4; z<=4; z++) {
+      var at=site.at(center+x,floor-1,z);
+      var state=level.getBlockState(at);
+      if (Math.max(Math.abs(x),Math.abs(z))==4) {
+        if(stripe.isPresent()) {
+          require(state.is(stripe.get()),"missing hazard stripe "+at+" "+state);
+          require(state.getValue(facing)==site.rotation().rotate(net.minecraft.core.Direction.SOUTH),
+              "stripe orientation "+at+" "+state);
+        } else require(state.is(LiftBarrier.STRIPES.get()),"missing fallback stripe "+at);
+      } else require(stripe.isEmpty() || !state.is(stripe.get()),"stripe inside sill "+at);
+    }
+    if (!sealed) {
+      for(int x=-2;x<=2;x++) for(int h=0;h<=3;h++)
+        require(!level.getBlockState(site.at(center+x,floor+h,4)).is(LiftBarrier.BASE.get()),"automatic gate");
+      if(center==0 && floor==site.top())for(int x=-2;x<=2;x++)
+        require(level.getBlockState(site.at(x,floor-1,5)).is(stripe.orElse(LiftBarrier.STRIPES.get())),"entrance stripe");
+      require(level.getBlockState(site.at(center,floor-1,3)).is(MineEquipment.part("elevator_contact").getBlock()),
+          "missing floor contact");
+      require(level.getBlockState(site.at(center+1,floor,3)).is(Blocks.STONE_BUTTON),"missing call button");
+    }
+  }
+
   static void restore(ServerLevel level, MineWorks.Site s) {
     var pos=s.bench();
     var state=level.getBlockState(pos);
@@ -183,8 +209,31 @@ public final class YardProbe {
     for(int c:new int[]{0,s.freightCenter()})
       for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)
         require(!level.getBlockState(s.at(c+x,s.top()-1,z)).isAir(),"opening in seal");
+    if (Math.abs(s.freightCenter())==18)
+      for (int c:new int[]{0,s.freightCenter()}) border(level,s,c,s.top(),true);
     var inventory=player.getInventory().items;
     for(int stage=0;stage<RestorationBench.stages();stage++){
+      if(stage==5 && s.kind()==MineWorks.Kind.PINE) {
+        // Simulate a mine whose bench disappeared at the end of the old train stage.
+        level.removeBlock(pos,false);
+        var survey=s.surveyBench();
+        player.moveTo(survey.south().getCenter());
+        player.setShiftKeyDown(true);
+        inventory.set(0,net.minecraft.world.item.ItemStack.EMPTY);
+        var hit=new net.minecraft.world.phys.BlockHitResult(survey.getCenter(),net.minecraft.core.Direction.UP,survey,false);
+        level.setBlock(pos,Blocks.BARREL.defaultBlockState(),2);
+        level.getBlockState(survey).useWithoutItem(level,player,hit);
+        require(level.getBlockState(pos).is(Blocks.BARREL),"retrofit replaced storage");
+        level.removeBlock(pos,false);
+        level.getBlockState(survey).useWithoutItem(level,player,hit);
+        player.setShiftKeyDown(false);
+        player.moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+2);
+        require(level.getBlockEntity(pos) instanceof RestorationBench.Ledger,"missing retrofit bench");
+        book=(RestorationBench.Ledger)level.getBlockEntity(pos);
+        menu=new RestorationBench.Menu(1,book,s);
+        require(menu.stage()==5,"retrofit repeated older stages");
+        System.out.println("PROBE PASS reopen room upgrades");
+      }
       require(menu.stillValid(player) && level.getBlockEntity(notice)==sign,"early cleanup");
       require(menu.stage()==stage && !menu.clickMenuButton(player,stage*2+1),"unpaid unlock");
       require(!menu.clickMenuButton(player,(stage+1)*2),"skip stage");
@@ -207,6 +256,17 @@ public final class YardProbe {
       }
       require(menu.clickMenuButton(player,stage*2+1),"build "+stage);
       require(!second.clickMenuButton(player,stage*2+1),"duplicate build");
+      var desk=stage==5?s.at(-13*s.freightSide(),s.top()+4,7):s.at(9*s.freightSide(),s.bottom(),0);
+      if(stage>=5){
+        require(level.getBlockState(desk).isAir(),"reserved footprint "+desk);
+        level.setBlock(desk,Blocks.BARREL.defaultBlockState(),2);
+        state.tick(level,pos,level.random);
+        menu.broadcastChanges();
+        require(menu.blocked() && menu.status()==1 && level.getBlockState(desk).is(Blocks.BARREL)
+            && menu.obstructionHint().equals(desk.toShortString()),"blocked room "+stage+" "+menu.obstructionHint()+" expected "+desk+" got "+s);
+        level.removeBlock(desk,false);
+        require(menu.clickMenuButton(player,stage*2+1),"retry room");
+      }
       if(stage==3){
         var rail=s.at(0,s.top(),15);
         var before=level.getBlockState(rail);
@@ -223,6 +283,26 @@ public final class YardProbe {
         menu.broadcastChanges();
       }
       require(menu.stage()==stage+1,"failed stage "+stage+" status "+menu.status()+" "+menu.progress());
+      if(stage==5) {
+        for(int u=19;u<=20;u++) for(int n=0;n<4;n++) {
+          var stair=s.at(-u*s.freightSide(),s.top()+n,11-n);
+          var block=level.getBlockState(stair);
+          require(block.is(Blocks.DEEPSLATE_BRICK_STAIRS) && block.getValue(StairBlock.FACING)==s.rotation().rotate(net.minecraft.core.Direction.NORTH),"station stairs "+stair);
+          require(level.isEmptyBlock(stair.above()) && level.isEmptyBlock(stair.above(2)),"stair headroom");
+        }
+        require(level.getBlockState(s.at(-18*s.freightSide(),s.top()+1,11)).is(MineEquipment.part("track_signal").getBlock()),"signal overwritten");
+      }
+      if(stage>=5) {
+        var front=s.rotation().rotate(net.minecraft.core.Direction.SOUTH);
+        require(level.getBlockEntity(desk) instanceof terramines.MiningStation.Console
+            && level.getBlockState(desk).getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)==front,
+            "control station "+desk);
+        var stop=desk.relative(front.getClockWise());
+        require(level.getBlockState(stop).is(Blocks.RED_CONCRETE) && level.getBlockState(stop.above()).is(Blocks.STONE_BUTTON),"hard stop");
+        for(int u=-2;u<=2;u++)for(int y=1;y<=3;y++)
+          require(level.getBlockState(desk.relative(front,-2).relative(front.getClockWise(),u).above(y)).is(Blocks.BLACK_CONCRETE),"missing panel");
+        require(level.getBlockEntity(desk.relative(front,5).above(3)) instanceof net.minecraft.world.level.block.entity.SignBlockEntity,"room sign");
+      }
       require(!second.clickMenuButton(player,stage*2),"stale menu");
       System.out.println("PROBE restored "+s.kind()+" "+stage);
     }
@@ -260,6 +340,15 @@ public final class YardProbe {
     level.getBlockState(bench).useWithoutItem(level,player,
         new net.minecraft.world.phys.BlockHitResult(bench.getCenter(),net.minecraft.core.Direction.UP,bench,false));
     require(player.containerMenu instanceof SurveyMenu,"relocated survey bench");
+    if(RestorationBench.stages()>5){
+      player.closeContainer();
+      player.setShiftKeyDown(true);
+      inventory.set(0,net.minecraft.world.item.ItemStack.EMPTY);
+      level.getBlockState(bench).useWithoutItem(level,player,
+          new net.minecraft.world.phys.BlockHitResult(bench.getCenter(),net.minecraft.core.Direction.UP,bench,false));
+      require(level.getBlockState(pos).isAir(),"duplicate room upgrades");
+      player.setShiftKeyDown(false);
+    }
     player.closeContainer();
     for (int z=-9;z<=-5;z++) {
       require(level.getBlockState(s.at(x,s.bottom()-1,z)).isSolid(),"passage floor");
@@ -277,7 +366,7 @@ public final class YardProbe {
   public static void run(ServerLevel l) {
     var tab =
         BuiltInRegistries.CREATIVE_MODE_TAB
-            .getOptional(net.minecraft.resources.ResourceLocation.parse("descent_mines:mines"))
+            .getOptional(net.minecraft.resources.ResourceLocation.parse("terra_mines:mines"))
             .orElseThrow();
     tab.buildContents(
         new net.minecraft.world.item.CreativeModeTab.ItemDisplayParameters(
@@ -287,8 +376,8 @@ public final class YardProbe {
             .map(s -> BuiltInRegistries.ITEM.getKey(s.getItem()))
             .toList();
     require(
-        items.size() == (MineTrack.surface().east().is(Blocks.RAIL) ? 1 : 2)
-            && items.stream().allMatch(k -> k.getNamespace().equals("descent_mines"))
+        items.size() == (MineTrack.surface().east().is(Blocks.RAIL) ? 1 : 6)
+            && items.stream().allMatch(k -> k.getNamespace().equals("terra_mines"))
             && items.stream().anyMatch(k -> k.getPath().equals("survey_bench")),
         "building kit " + items);
     System.out.println("PROBE creative tab " + items.size() + " custom entries");
@@ -369,7 +458,7 @@ public final class YardProbe {
                     block.is(GirderDrive.BLOCK.get()) || block.is(RestorationBench.BLOCK.get()) || !BuiltInRegistries.BLOCK
                         .getKey(block.getBlock())
                         .getNamespace()
-                        .equals("descent_mines"),
+                        .equals("terra_mines"),
                     "retired part " + block);
               }
           if (!rail.is(Blocks.RAIL)) {
@@ -389,10 +478,46 @@ public final class YardProbe {
               }
             for (int stop : new int[]{h, s.bottom()})
               for (int u = -2; u <= 2; u++)
-                for (int t = 0; t <= 3; t++)
-                  require(l.getBlockState(s.at(c+u, stop+t, 4)).isAir(), "freight dock");
+                for (int t = 0; t <= 3; t++) {
+                  var dock = l.getBlockState(s.at(c+u,stop+t,4));
+                  require(dock.isAir(),"freight dock");
+                }
+            int sideOfTower = s.freightSide();
+            String brick = switch (s.kind()) {
+              case PINE -> "small_ochrum_bricks";
+              case COPPER -> "small_crimsite_bricks";
+              case FLOOD -> "cut_tuff_bricks";
+            };
+            String patina = switch (s.kind()) {
+              case PINE -> "weathered";
+              case COPPER -> "exposed";
+              case FLOOD -> "oxidized";
+            };
+            require(l.getBlockState(s.at(c-4*sideOfTower,h+8,0)).is(MineEquipment.part(brick).getBlock()),
+                "freight wall palette");
+            require(l.getBlockState(s.at(c,h,-4)).is(MineEquipment.part("cut_deepslate_bricks").getBlock()),
+                "freight foundation");
+            require(l.getBlockState(s.at(-17*sideOfTower,h+11,-3)).is(MineEquipment.part(
+                s.kind() == MineWorks.Kind.PINE ? "spruce_window" : "industrial_iron_window").getBlock()),
+                "gable sash");
+            for (int z : new int[] {-4,-1})
+              for (int u : new int[] {9,-11}) {
+                int x = u * sideOfTower;
+                require(l.getBlockState(s.at(x,h+9,z)).is(Blocks.LANTERN), "factory lantern");
+                for (int y = 10; y <= 12; y++)
+                  require(l.getBlockState(s.at(x,h+y,z)).is(Blocks.CHAIN), "factory chain");
+                require(l.getBlockState(s.at(x,h+14,z == -4 ? -3 : -2)).is(
+                    MineEquipment.part("waxed_"+patina+"_copper_shingle_stairs").getBlock()), "wing ridge");
+              }
             for (int x : new int[] {0, c}) {
-              for (int dy = s.bottom(); dy <= h + 3; dy++)
+              var ceilingLight = l.getBlockState(s.at(x,h+2,0));
+              require(ceilingLight.is(Blocks.LANTERN) && ceilingLight.getValue(LanternBlock.HANGING),
+                  "car light");
+              for (int u : new int[] {-2,2})
+                for (int z : new int[] {-2,2})
+                  for (int t = 0; t < 3; t++)
+                    require(GirderDrive.guide(l.getBlockState(s.at(x+u,h+t,z))), "car post");
+              for (int dy = s.bottom(); dy <= h + 4; dy++)
                 for (int u : new int[] {-3, 3})
                   for (int z : new int[] {-2, 2}) {
                     var pos = s.at(x + u, dy, z);
@@ -406,6 +531,7 @@ public final class YardProbe {
                 require(l.getBlockState(s.at(x,h+4,side)).isAir(),
                     "top girder frame");
               }
+              for (int floor : s.levels()) border(l,s,x,floor,false);
               for (int floor : s.levels())
                 for (int u = -4; u <= 4; u++)
                   for (int z = -4; z <= 4; z++) {
@@ -431,12 +557,13 @@ public final class YardProbe {
                 for (int side : new int[]{-4,4}) {
                   int top = h + 4;
                   for(var at : List.of(s.at(x+u,top,side),s.at(x+side,top,u)))
-                    require(x==0 ? GirderDrive.joint(l.getBlockState(at))
+                    require(x==0 ? l.getBlockState(at).isAir()
                         : l.getBlockState(at).toString().contains("polished_cut_limestone"), "header "+at);
                 }
               for (int z = 3; z <= 5; z++)
                 for (int t = 0; t < 4; t++)
-                  require(l.getBlockState(s.at(x, s.bottom()+t, z)).isAir(), "mine entry");
+                  if (z != 4 || t != 0)
+                    require(l.getBlockState(s.at(x, s.bottom()+t, z)).isAir(), "mine entry");
               for (int u = -2; u <= 2; u++)
                 for (int t = 0; t <= 3; t++)
                   if (!(t == 0 && u == 1))
