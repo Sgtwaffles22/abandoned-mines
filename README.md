@@ -8,7 +8,13 @@ An optional companion to [Terra Profunda](https://github.com/Sgtwaffles22/terra-
 
 [Companion releases](https://github.com/Sgtwaffles22/create-abandoned-mines/releases) · [Report an issue](https://github.com/Sgtwaffles22/create-abandoned-mines/issues)
 
-## Compatibility
+## Current prerelease
+
+[Download 29.3.beta](https://github.com/Sgtwaffles22/create-abandoned-mines/releases/tag/v29.3.beta) · [Beta guide and source](https://github.com/Sgtwaffles22/create-abandoned-mines/tree/v29.3.beta#readme) · [XL8 quick start](https://github.com/Sgtwaffles22/create-abandoned-mines/blob/v29.3.beta/docs/XL8.md#first-cut)
+
+Run `/terra locate mine` and click the green coordinates to fill in a teleport command for the surface entrance. Press Enter when ready. This beta also includes the XL8 mining crawler, charging gantry and control rooms. Create enables the XL8. Terra Profunda is optional for a standard Overworld.
+
+## Compatibility for earlier releases
 
 - **Terra Profunda 4.0.x:** install [Create: Abandoned Mines 1.4.0-beta.3](https://github.com/Sgtwaffles22/create-abandoned-mines/releases/tag/v1.4.0-beta.3), a prerelease tested against Terra Profunda 4.0.1. It also supports The Long Descent 3.9.x. See the [beta guide](https://github.com/Sgtwaffles22/create-abandoned-mines/tree/v1.4.0-beta.3#readme) for its newer features.
 - **The Long Descent 3.9.x:** [Abandoned Mines 1.3.4](https://github.com/Sgtwaffles22/create-abandoned-mines/releases/tag/v1.3.4) is the stable release covered by the documentation below. This build was tested with [The Long Descent 3.9.2](https://github.com/Sgtwaffles22/terra-profunda/releases/tag/v3.9.2).
